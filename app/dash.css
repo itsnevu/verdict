@@ -666,3 +666,9 @@ body.db-resizing-y, body.db-resizing-y * { cursor: row-resize !important; user-s
 .cm.db ::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,.26); }
 .cm.db ::-webkit-scrollbar-button { display: none; height: 0; width: 0; }
 .cm.db.cm-demo .cm-side { overflow: hidden; }
+
+/* check-token box: one focus ring (the box), not a second one on the input inside it */
+.db-add input:focus, .db-add input:focus-visible { outline: none !important; box-shadow: none !important; border: 0 !important; }
+/* DEX Paid toasts sit at the top, just under the header */
+.db-toasts { top: 72px; bottom: auto; right: 50%; transform: translateX(50%); width: min(360px, calc(100vw - 32px)); }
+@keyframes dbToastIn { from { transform: translateY(-10px); opacity: 0; } to { transform: none; opacity: 1; } }
