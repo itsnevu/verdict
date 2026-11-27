@@ -54,7 +54,7 @@ export async function readUsage(): Promise<Usage> {
       FROM agent_calls`),
     p.query(`SELECT tool, count(*) calls, count(DISTINCT ${CALLER}) callers, count(*) FILTER (WHERE NOT ok) errors, round(avg(duration_ms)) ms
       FROM agent_calls WHERE ts > now() - interval '7 days' GROUP BY tool ORDER BY calls DESC LIMIT 40`),
-    p.query(`SELECT to_char(date_trunc('day', ts), 'YYYY-MM-DD') day, count(*) calls, count(DISTINCT ${CALLER}) callers
+    p.query(`SELECT to_char(date_trunc('day', ts), 'YYYY-MM-DD') AS day, count(*) calls, count(DISTINCT ${CALLER}) callers
       FROM agent_calls WHERE ts > now() - interval '30 days' GROUP BY 1 ORDER BY 1`),
     p.query(`SELECT agent_id agent, count(*) calls FROM agent_calls WHERE ts > now() - interval '7 days' GROUP BY 1 ORDER BY 2 DESC LIMIT 10`),
     p.query(`SELECT (SELECT count(*) FROM users) users, (SELECT count(*) FROM users WHERE created_at > now() - interval '7 days') new7,
