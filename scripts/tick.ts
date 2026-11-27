@@ -16,6 +16,15 @@ export function startTick() {
   if (g.__tick.started) return
   g.__tick.started = true
   setInterval(() => { void tick() }, 10_000).unref?.()
+  // its own loop: a tick that is catching up on 44 pools behind the shared RPC queue can run for minutes
+  setInterval(() => { void fillLoop() }, 5_000).unref?.()
+}
+
+let filling = false
+async function fillLoop() {
+  if (filling) return
+  filling = true
+  try { await fillTraders() } catch { /* next round */ } finally { filling = false }
 }
 
 async function tick() {
@@ -58,7 +67,6 @@ async function tick() {
           .run(Date.now(), p.pool, String((e as Error).message).slice(0, 200))
       }
     }
-    await fillTraders()
   } catch {
     // retried on the next tick
   } finally {
