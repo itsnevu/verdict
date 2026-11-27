@@ -11,6 +11,7 @@ import TokenPanel, { type MarketFull } from './TokenPanel';
 import { type Candle } from './PriceChart';
 import ProChart from './ProChart';
 import Resizer from './Resizer';
+import DeepChecks from './DeepChecks';
 import LaunchRow, { type Pad, type Facts } from './LaunchRow';
 import ScoreChart, { type Point } from './ScoreChart';
 import { ago, q, readLocal, signOut, tool, usd, writeLocal } from './api';
@@ -75,7 +76,7 @@ export default function Dashboard() {
   const [hist, setHist] = useState<Point[] | null>(null);
   const [add, setAdd] = useState('');
   const [addErr, setAddErr] = useState<string | null>(null);
-  const [tab, setTab] = useState<'trades' | 'traders' | 'signals' | 'flags'>('trades');
+  const [tab, setTab] = useState<'trades' | 'traders' | 'signals' | 'flags' | 'checks'>('trades');
   const [appr, setAppr] = useState<{ rows?: Approval[]; loading?: boolean; error?: string }>({});
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [gate, setGate] = useState<GateItem[]>([]);
@@ -537,6 +538,7 @@ export default function Dashboard() {
               <button type="button" role="tab" aria-selected={tab === 'traders'} className={tab === 'traders' ? 'on' : ''} onClick={() => setTab('traders')}>Top traders</button>
               <button type="button" role="tab" aria-selected={tab === 'signals'} className={tab === 'signals' ? 'on' : ''} onClick={() => setTab('signals')}>Signals</button>
               <button type="button" role="tab" aria-selected={tab === 'flags'} className={tab === 'flags' ? 'on' : ''} onClick={() => setTab('flags')}>Flags {rating?.flags.length ? `(${rating.flags.length})` : ''}</button>
+              <button type="button" role="tab" aria-selected={tab === 'checks'} className={tab === 'checks' ? 'on' : ''} onClick={() => setTab('checks')}>Deep checks</button>
             </div>
             {tab === 'trades' ? (
               <div className="cm-table">
@@ -573,6 +575,8 @@ export default function Dashboard() {
                   <div key={b.signal} className={`cm-row db-sig ${b.status !== 'ok' ? 'off' : ''}`}><span className="t">{b.signal}</span><span>{fmtRaw(b.raw)}</span><span>{b.score === null ? 'missing' : Math.round(b.score)}</span><span className="r">{Math.round(b.weight * 100)}%</span></div>
                 )) ?? <p className="db-empty">{cur?.loading ? 'Scanning…' : 'No rating yet.'}</p>}
               </div>
+            ) : tab === 'checks' ? (
+              <DeepChecks token={sel} sym={sym} me={me} />
             ) : (
               <ul className="db-flags">
                 {rating?.flags.length ? rating.flags.map((f) => <li key={f}><ShieldAlert aria-hidden /> {f}</li>) : <li className="db-empty">No flags on this rating.</li>}
