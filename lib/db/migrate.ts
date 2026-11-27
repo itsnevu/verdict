@@ -46,6 +46,9 @@ CREATE TABLE IF NOT EXISTS ohlcv (
   PRIMARY KEY (pool, tf, bucket_ts)
 );
 CREATE TABLE IF NOT EXISTS index_errors (ts INTEGER NOT NULL, pool TEXT, reason TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS sessions (
+  id TEXT PRIMARY KEY, wallet TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL
+);
 `
 
 function addColumn(table: string, col: string, type: string) {

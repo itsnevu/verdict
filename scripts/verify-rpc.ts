@@ -2,11 +2,12 @@ const BASE = process.env.BASE_URL ?? 'http://localhost:3010'
 const TABS = 5
 const MINUTES = 5
 const CHART = process.env.CHART_PATH ?? ''
+const H = { cookie: process.env.SESSION_COOKIE ?? '', 'x-internal-token': process.env.INTERNAL_TOKEN ?? '' }
 
 type Metrics = { total: number; rate429: number; cacheHit: number; cacheMiss: number; upstreams: { url: string; verified: boolean }[] }
 
 async function metrics(): Promise<Metrics> {
-  return (await (await fetch(`${BASE}/api/internal/rpc-metrics`)).json()) as Metrics
+  return (await (await fetch(`${BASE}/api/internal/rpc-metrics`, { headers: H })).json()) as Metrics
 }
 
 async function main() {
@@ -22,10 +23,10 @@ async function main() {
   const start = Date.now()
   const tab = async () => {
     while (Date.now() - start < MINUTES * 60_000) {
-      if (CHART) await fetch(`${BASE}${CHART}`).catch(() => {})
+      if (CHART) await fetch(`${BASE}${CHART}`, { headers: H }).catch(() => {})
       await fetch(`${BASE}/api/rpc/call`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: { ...H, 'content-type': 'application/json' },
         body: JSON.stringify({ to: '0x0000000000000000000000000000000000000000', data: '0x' }),
       }).catch(() => {})
       await new Promise((r) => setTimeout(r, 15_000 + Math.random() * 5_000))

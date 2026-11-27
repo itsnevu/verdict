@@ -7,10 +7,24 @@ const PUBLIC = [
   /^\/api\/quarn\/(market|scan|tokens|tool|img)(\/|$|\?)/,
 ]
 const SESSION_COOKIE = 'qrn_sess'
-// the current login flow sets this one (backend session token); both count as signed in
-const LEGACY_COOKIE = 'quarn_session'
 
-const hasSession = (req: NextRequest) => Boolean(req.cookies.get(SESSION_COOKIE)?.value || req.cookies.get(LEGACY_COOKIE)?.value)
+/**
+ * Signed in = a qrn_sess cookie whose HMAC matches (same secret as lib/server/session.ts).
+ * A forged or edited cookie fails here; expiry and logout are enforced against SQLite in the route handlers.
+ */
+async function hasSession(req: NextRequest): Promise<boolean> {
+  const raw = req.cookies.get(SESSION_COOKIE)?.value
+  if (!raw) return false
+  const [id, mac] = raw.split('.')
+  if (!id || !mac || !/^[0-9a-f]{48}$/.test(id) || !/^[0-9a-f]{64}$/.test(mac)) return false
+  const enc = new TextEncoder()
+  const key = await crypto.subtle.importKey('raw', enc.encode(process.env.SESSION_SECRET ?? 'dev'), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
+  const sig = new Uint8Array(await crypto.subtle.sign('HMAC', key, enc.encode(id)))
+  const hex = Array.from(sig, (b) => b.toString(16).padStart(2, '0')).join('')
+  let diff = 0
+  for (let i = 0; i < 64; i++) diff |= hex.charCodeAt(i) ^ mac.charCodeAt(i)
+  return diff === 0
+}
 
 /**
  * API: /api/internal/* needs the internal token; /api/quarn/* needs a session except the public list.
@@ -19,7 +33,7 @@ const hasSession = (req: NextRequest) => Boolean(req.cookies.get(SESSION_COOKIE)
  *   docs.quarn.xyz  → the docs, served from /docs/*
  *   quarn.xyz       → the marketing site
  */
-export function middleware(req: NextRequest) {
+export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl
 
   if (pathname.startsWith('/api/internal/')) {
@@ -31,7 +45,7 @@ export function middleware(req: NextRequest) {
   }
 
   if (pathname.startsWith('/api/quarn/') && !PUBLIC.some((r) => r.test(pathname))) {
-    if (!hasSession(req)) {
+    if (!(await hasSession(req))) {
       return NextResponse.json({ ok: false, error: 'login dulu' }, { status: 401 })
     }
   }
@@ -41,7 +55,7 @@ export function middleware(req: NextRequest) {
   // ── pages ──
   const host = (req.headers.get('host') ?? '').split(':')[0].toLowerCase()
   const sub = host.split('.')[0]
-  const signedIn = hasSession(req)
+  const signedIn = await hasSession(req)
   const isDash = pathname === '/app' || pathname.startsWith('/app/')
   if (isDash && !signedIn) return NextResponse.redirect(new URL('/login', req.url))
 
