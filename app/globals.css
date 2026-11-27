@@ -1092,3 +1092,22 @@ code, pre, kbd, samp, .codeblock, .code { font-family: var(--font-mono), "IBM Pl
 .db-qtip b { color: var(--text-primary); font: 600 12px/1.35 var(--sans); }
 .db-qtip span { color: var(--text-muted); font-size: 11px; }
 .db-quota-l:has(.db-qi:hover) .db-qtip, .db-quota-l:has(.db-qi:focus-visible) .db-qtip { opacity: 1; visibility: visible; transform: none; }
+
+/* Check: beat the generic `.cm.db button { background: none }` so the button is actually filled */
+.cm.db .qc-btn, .cm .qc-btn { height: 24px; padding: 0 11px; border: 0; border-radius: 7px; background: #2FE3AC; color: #07120E; font: 700 11px/1 var(--sans); display: inline-flex; align-items: center; gap: 4px; }
+.cm.db .qc-btn:hover, .cm.db .qc-btn:focus-visible { background: #5BF0C2; color: #07120E; }
+.cm.db .qc-btn.v-go { background: #2FE3AC; color: #07120E; }
+.cm.db .qc-btn.v-caution { background: #FFAA46; color: #1E1300; }
+.cm.db .qc-btn.v-no { background: #FF5C6C; color: #fff; }
+/* result card: verdict, one line of data per check, NFA */
+.qc-pop { width: 270px; gap: 8px; }
+.qc-head { display: flex; align-items: baseline; gap: 8px; }
+.qc-head b { font: 800 12px/1 var(--sans); letter-spacing: .03em; }
+.qc-head span { color: var(--text-soft); font-size: 11.5px; }
+.qc-lines { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.qc-lines li { display: grid; grid-template-columns: 14px 1fr; gap: 6px; align-items: start; color: var(--text-soft); font-size: 11.5px; line-height: 1.35; }
+.qc-lines i { font-style: normal; font-weight: 800; text-align: center; }
+.qc-lines .s-ok i { color: #2FE3AC; }
+.qc-lines .s-warn i, .qc-lines .s-warn { color: #FFAA46; }
+.qc-lines .s-stop i, .qc-lines .s-stop { color: #FF6B78; }
+.qc-lines .s-unknown { color: var(--text-muted); }

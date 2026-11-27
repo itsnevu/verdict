@@ -4,13 +4,16 @@ import { Loader2, ShieldCheck } from 'lucide-react';
 import { tool } from './api';
 
 type Verdict = 'GO' | 'CAUTION' | 'NO';
-type Pre = { verdict: Verdict; stops: string[]; cautions: string[]; unknown: string[] };
+type Line = { check: string; status: 'ok' | 'warn' | 'stop' | 'unknown'; text: string };
+type Pre = { verdict: Verdict; stops: string[]; cautions: string[]; unknown: string[]; lines?: Line[] };
 // one result per token for this page view, shared by every row and the token header
 const memo = new Map<string, { at: number; v: Pre | { error: string } }>();
+const MARK: Record<Line['status'], string> = { ok: '✓', warn: '!', stop: '✕', unknown: '–' };
+const HEAD: Record<Verdict, string> = { GO: 'No red flags found', CAUTION: 'Some risks found', NO: 'Red flag found' };
 
 /**
  * One-click preflight from a launch row: rating, contract, observed tax, pullable liquidity and bundled launch
- * wallets merged into GO / CAUTION / NO. The answer stays on the row as a chip; hover or focus it for the reasons.
+ * wallets merged into GO / CAUTION / NO, with one line of data per check. Information, not advice.
  */
 export default function QuickCheck({ token, compact = false }: { token: string; compact?: boolean }) {
   const key = token.toLowerCase();
@@ -36,20 +39,23 @@ export default function QuickCheck({ token, compact = false }: { token: string; 
   };
 
   const done = state && state !== 'busy' && !('error' in state) ? state : null;
-  const why = done ? (done.verdict === 'NO' ? done.stops : done.cautions.length ? done.cautions : done.unknown) : [];
+  // older API answers have no lines: fall back to the reason lists
+  const lines: Line[] = done ? done.lines ?? [...done.stops.map((t) => ({ check: t, status: 'stop' as const, text: t })), ...done.cautions.map((t) => ({ check: t, status: 'warn' as const, text: t })), ...done.unknown.map((t) => ({ check: t, status: 'unknown' as const, text: t }))] : [];
   return (
     <span ref={box} className="qc" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
       <button type="button" className={`qc-btn ${done ? `v-${done.verdict.toLowerCase()}` : ''}`} onClick={run} aria-expanded={open} aria-busy={state === 'busy'}
-        title={done ? `${done.verdict}: click for the reasons` : 'One-click check: rating, contract, tax, liquidity, bundlers'}>
+        title={done ? `${done.verdict}: click for the data` : 'One-click check: rating, contract, tax, liquidity, launch wallets'}>
         {state === 'busy' ? <Loader2 aria-hidden className="db-spin" /> : !done ? <ShieldCheck aria-hidden /> : null}
         {done ? done.verdict : state === 'busy' ? (compact ? '' : 'Checking') : state && 'error' in state ? 'Retry' : compact ? 'Check' : 'Quick check'}
       </button>
       {open && (done || (state && state !== 'busy' && 'error' in state)) && (
-        <span className="qc-pop" role="dialog" aria-label="Quick check result">
+        <span className="qc-pop" role="dialog" aria-label="Check result">
           {done ? <>
-            <b className={`v-${done.verdict.toLowerCase()}`}>{done.verdict === 'GO' ? 'GO: no red flags found' : done.verdict === 'CAUTION' ? 'CAUTION: buy small, watch it' : 'NO: do not buy'}</b>
-            {why.length ? <ul>{why.slice(0, 5).map((x) => <li key={x}>{x}</li>)}</ul> : <span className="qc-note">Rating, contract, tax, liquidity and launch wallets all checked.</span>}
-            {done.verdict !== 'NO' && done.unknown.length > 0 && done.cautions.length > 0 && <span className="qc-note">Could not check: {done.unknown.join('; ')}</span>}
+            <span className="qc-head"><b className={`v-${done.verdict.toLowerCase()}`}>{done.verdict}</b><span>{HEAD[done.verdict]}</span></span>
+            <ul className="qc-lines">
+              {lines.map((l) => <li key={l.check + l.text} className={`s-${l.status}`}><i aria-hidden>{MARK[l.status]}</i>{l.text}</li>)}
+            </ul>
+            <span className="qc-note">Onchain + DexScreener, just now. NFA: information, not financial advice.</span>
           </> : <span className="qc-note">{(state as { error: string }).error}</span>}
         </span>
       )}

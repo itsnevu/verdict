@@ -18,6 +18,9 @@ const addr = z.string().describe('token contract address, 0x + 40 hex');
 const noMeta = { confidence: null } as const;
 const asHex = (a: string) => normAddress(a) as `0x${string}`;
 const settle = async <T>(p: Promise<T>): Promise<T | null> => { try { return await p; } catch { return null; } };
+/** settle within `ms`: a check that is not back by then counts as not read (it keeps running and warms the cache for the next try) */
+const within = <T>(p: Promise<T>, ms: number, late: Set<string>, name: string): Promise<T | null> =>
+  Promise.race([settle(p), new Promise<null>((r) => setTimeout(() => { late.add(name); r(null); }, ms))]);
 
 /** Deepest pool of `token` on Elysium as DexScreener reports it. */
 async function deepestPair(svc: QuarnService, token: string): Promise<DexPair | null> {
@@ -41,6 +44,45 @@ export interface PreflightParts {
  * Pure verdict for quarn_preflight. NO = do not buy (hard stop), CAUTION = buy only small and watch it, GO = nothing found.
  * Every reason names the check it came from so an agent can repeat it to a human.
  */
+export type Line = { check: 'rating' | 'contract' | 'tax' | 'liquidity' | 'bundlers' | 'rules'; status: 'ok' | 'warn' | 'stop' | 'unknown'; text: string };
+
+/** One short line per check, with the data behind it, for the card next to the verdict. */
+export function preflightLines(p: PreflightParts): Line[] {
+  const out: Line[] = [];
+  const r = p.rating;
+  if (!r || r.score === null) out.push({ check: 'rating', status: 'unknown', text: 'Rating: no market data' });
+  else out.push({ check: 'rating', status: r.label === 'DEAD' || r.label === 'COLLAPSING' || r.score < p.minScore ? 'stop' : r.label === 'DECAYING' || r.flags.includes('PUMP_EXHAUSTED') ? 'warn' : 'ok', text: `Rating ${r.score} · ${r.label}${r.flags.includes('PUMP_EXHAUSTED') ? ' · pump fading' : ''}` });
+  const c = p.contract;
+  if (!c) out.push({ check: 'contract', status: 'unknown', text: 'Contract: not read' });
+  else if (!c.isContract) out.push({ check: 'contract', status: 'stop', text: 'Contract: no code at this address' });
+  else {
+    const bad: string[] = [];
+    if (c.paused) bad.push('trading paused');
+    if (c.risks.some((x) => x.startsWith('has blacklist'))) bad.push('can blacklist');
+    if (c.risks.some((x) => x.startsWith('owner can mint'))) bad.push('owner can mint');
+    if (c.risks.some((x) => x.startsWith('fees can be changed'))) bad.push('tax can change');
+    if (c.proxy) bad.push('upgradeable');
+    const owner = c.ownershipRenounced === true ? 'ownership renounced' : c.ownershipRenounced === false ? 'has an owner' : 'no owner role';
+    out.push({ check: 'contract', status: c.paused ? 'stop' : bad.length ? 'warn' : 'ok', text: `Contract: ${owner}${bad.length ? ` · ${bad.join(', ')}` : ', no risky functions'}` });
+  }
+  const t = p.tax;
+  if (!t || (t.buyTax === null && t.sellTax === null)) out.push({ check: 'tax', status: 'unknown', text: 'Tax: too few recent swaps to measure' });
+  else {
+    const worst = Math.max(t.buyTax ?? 0, t.sellTax ?? 0);
+    const f = (x: number | null) => (x === null ? '?' : `${x}%`);
+    out.push({ check: 'tax', status: worst >= 30 ? 'stop' : worst >= 10 ? 'warn' : 'ok', text: `Tax ${f(t.buyTax)} buy · ${f(t.sellTax)} sell (seen onchain)` });
+  }
+  const l = p.lp;
+  if (!l) out.push({ check: 'liquidity', status: 'unknown', text: 'Liquidity: no pool found' });
+  else if (l.status === 'no market') out.push({ check: 'liquidity', status: 'stop', text: 'Liquidity: no pool to sell into' });
+  else out.push({ check: 'liquidity', status: l.risk === 'high' ? 'warn' : 'ok', text: l.status === 'position-based' ? 'Liquidity: Uniswap v4 positions, owner can pull it' : l.status === 'concentrated' ? 'Liquidity: v3 positions, owner can pull it' : `Liquidity: ${l.status}` });
+  const b = p.bundle;
+  if (!b) out.push({ check: 'bundlers', status: 'unknown', text: 'Launch wallets: launch not found' });
+  else out.push({ check: 'bundlers', status: b.verdict === 'heavy' ? 'stop' : b.verdict === 'moderate' ? 'warn' : 'ok', text: b.verdict === 'clean' ? 'Launch wallets: no bundles found' : `Launch wallets: ${b.verdict} bundle, ${b.heldShare}% of supply still held` });
+  if (p.policy) out.push({ check: 'rules', status: p.policy.allowed ? 'ok' : 'stop', text: p.policy.allowed ? 'Your QUARN.md rules: allowed' : `Your QUARN.md: ${p.policy.violations.join('; ')}` });
+  return out;
+}
+
 export function preflightVerdict(p: PreflightParts): { verdict: Go; stops: string[]; cautions: string[]; unknown: string[] } {
   const stops: string[] = [], cautions: string[] = [], unknown: string[] = [];
   const r = p.rating;
@@ -122,28 +164,33 @@ export const PLUS_DEFS = [
     async run(a, _c, svc) {
       const token = asHex(a.address);
       const c = svc.chains.client('elysium');
+      // each check gets 7 s: a slow one is reported as not read instead of holding the whole answer
+      const late = new Set<string>();
+      const LIMIT = 7_000;
       const [scan, contract, tax, lp, bundle] = await Promise.all([
-        settle(svc.scan(token)),
-        settle(readContractReport(c, token, svc.codeHashes)),
-        settle(tokenTax(c, token, { range: svc.walletRange / 4n })),
-        settle(lpStatus(c, token, 'elysium', { range: svc.walletRange, dex: svc.dex })),
-        settle(bundleScan(c, token)),
+        within(svc.scan(token), LIMIT, late, 'rating'),
+        within(readContractReport(c, token, svc.codeHashes), LIMIT, late, 'contract'),
+        within(tokenTax(c, token, { range: svc.walletRange / 4n }), LIMIT, late, 'tax'),
+        within(lpStatus(c, token, 'elysium', { range: svc.walletRange, dex: svc.dex }), LIMIT, late, 'liquidity'),
+        within(bundleScan(c, token), LIMIT, late, 'bundlers'),
       ]);
       const age = scan?.rating.breakdown.find((b) => b.signal === 'age_hours')?.raw ?? null;
       const policy = a.rules ? checkPolicy(parsePolicy(a.rules), { kind: 'swap', token, amountUsd: a.amountUsd, venue: 'uniswap', tokenScore: scan?.rating.score ?? null, tokenAgeHours: age }) : null;
-      const v = preflightVerdict({
+      const parts: PreflightParts = {
         rating: scan ? { score: scan.rating.score, label: scan.rating.label, flags: scan.rating.flags } : null,
         contract: contract ? { risks: contract.risks, ownershipRenounced: contract.ownershipRenounced, proxy: contract.proxy.isProxy, paused: contract.paused, isContract: contract.isContract } : null,
         tax: tax ? { buyTax: tax.buyTax, sellTax: tax.sellTax } : null,
         lp: lp ? { status: lp.status, risk: 'risk' in lp ? (lp.risk as string | undefined) : undefined } : null,
         bundle: bundle ? { verdict: bundle.verdict, heldShare: bundle.heldShare } : null,
         policy, minScore: a.minScore,
-      });
+      };
+      const v = preflightVerdict(parts);
+      const lines = preflightLines(parts).map((l) => (l.status === 'unknown' && late.has(l.check) ? { ...l, text: `${l.text.split(':')[0]}: not back in time, try again` } : l));
       const sym = scan?.rating.symbol ?? contract?.token.symbol ?? token.slice(0, 10);
       const why = v.verdict === 'NO' ? v.stops : v.cautions.length ? v.cautions : v.unknown;
       return {
         data: {
-          address: token, symbol: sym, ...v,
+          address: token, symbol: sym, ...v, lines, checkedAt: new Date().toISOString(),
           checks: {
             rating: scan ? { score: scan.rating.score, label: scan.rating.label, flags: scan.rating.flags } : null,
             contract: contract ? { risks: contract.risks, owner: contract.owner, ownershipRenounced: contract.ownershipRenounced, proxy: contract.proxy, clones: contract.clones.length } : null,

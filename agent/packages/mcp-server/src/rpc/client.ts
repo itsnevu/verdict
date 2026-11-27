@@ -411,8 +411,10 @@ export class RpcLayer {
         overflowed = true;
         const prev = this.logCeiling.get(shape);
         if (prev === undefined || span < prev) this.logCeiling.set(shape, span);
-        // on a limit drop straight to 5 000 / 500; only a range that still overflows at 500 is halved further
-        let next = span > this.o.logChunk ? this.o.logChunk : span > this.o.minLogChunk ? this.o.minLogChunk : span / 2n;
+        // a node that names its block cap ("exceed maximum block range: 50000") gets exactly that; otherwise drop to
+        // 5 000 / 500, and only a range that still overflows at 500 is halved further
+        const named = /block range[^0-9]{0,20}(\d{3,9})/i.exec(err.message)?.[1];
+        let next = named && BigInt(named) < span ? BigInt(named) : span > this.o.logChunk ? this.o.logChunk : span > this.o.minLogChunk ? this.o.minLogChunk : span / 2n;
         if (next < 1n) next = 1n;
         const learned = this.logSize.get(shape);
         if (learned === undefined || next < learned) this.logSize.set(shape, next);

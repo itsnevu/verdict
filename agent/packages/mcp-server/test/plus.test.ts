@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { diffRatings, exitMath, preflightVerdict, type PreflightParts } from '../src/mcp/plus-tools.js';
+import { diffRatings, exitMath, preflightLines, preflightVerdict, type PreflightParts } from '../src/mcp/plus-tools.js';
 import { getPrompt, promptList } from '../src/mcp/prompts.js';
 import { parseCommand } from '../src/telegram.js';
 import { evaluateAlerts } from '../src/worker/alerts.js';
@@ -32,6 +32,21 @@ describe('preflight verdict', () => {
     const v = preflightVerdict({ ...clean, rating: null, tax: null, bundle: null });
     expect(v.verdict).toBe('CAUTION');
     expect(v.unknown).toHaveLength(3);
+  });
+});
+
+describe('preflight lines', () => {
+  it('one line per check with the data behind it', () => {
+    const l = preflightLines({ ...clean, rating: { score: 72, label: 'WATCH', flags: [] }, tax: { buyTax: 1, sellTax: 1 }, lp: { status: 'position-based', risk: 'high' }, bundle: { verdict: 'light', heldShare: 3.2 } });
+    expect(l.map((x) => [x.check, x.status])).toEqual([['rating', 'ok'], ['contract', 'ok'], ['tax', 'ok'], ['liquidity', 'warn'], ['bundlers', 'ok']]);
+    expect(l.find((x) => x.check === 'tax')!.text).toBe('Tax 1% buy · 1% sell (seen onchain)');
+    expect(l.find((x) => x.check === 'bundlers')!.text).toContain('3.2% of supply');
+  });
+  it('stops and unknowns are marked', () => {
+    const l = preflightLines({ ...clean, tax: { buyTax: 0, sellTax: 45 }, bundle: null, contract: { ...clean.contract!, risks: ['owner can mint new supply'], ownershipRenounced: false } });
+    expect(l.find((x) => x.check === 'tax')!.status).toBe('stop');
+    expect(l.find((x) => x.check === 'bundlers')!.status).toBe('unknown');
+    expect(l.find((x) => x.check === 'contract')!.text).toBe('Contract: has an owner · owner can mint');
   });
 });
 

@@ -34,8 +34,9 @@ async function flows(c: ChainClient, token: Hex, range: bigint, chunk = 50_000n)
   return { rows, from: start, to: latest };
 }
 
+/** Contract or plain wallet. A failed lookup is thrown, never cached as "wallet": a rate-limited burst used to turn pools into wallets. */
 async function isContract(c: ChainClient, a: string, cache: Map<string, boolean>) {
-  if (!cache.has(a)) cache.set(a, Boolean(await c.getCode({ address: a as Hex }).catch(() => undefined)));
+  if (!cache.has(a)) cache.set(a, Boolean(await c.getCode({ address: a as Hex })));
   return cache.get(a)!;
 }
 
@@ -61,7 +62,7 @@ export async function holderMap(c: ChainClient, token: Hex, o: { range: bigint; 
     address: a,
     balance: b.toString(),
     share: supply > 0n ? Number((b * 1_000_000n) / supply) / 10_000 : 0,
-    isContract: await isContract(c, a, cache),
+    isContract: await isContract(c, a, cache).catch(() => false), // display only, not cached
     label: a === DEAD ? 'burn' : a === token.toLowerCase() ? 'token contract' : null,
   })));
   const ids = new Set(nodes.map((n) => n.address));
@@ -137,16 +138,23 @@ async function nativeFunder(wallet: string): Promise<string | null> {
   } catch { return null }
 }
 
-/** The first block the token moved in: its launch. Searches from genesis in large spans. */
+/**
+ * The first block the token moved in: its launch. Walks back from the newest block in large spans and stops at the
+ * first empty span before the mints: a launchpad token born today is found in one or two calls, not by scanning
+ * from genesis.
+ */
 async function launchBlock(c: ChainClient, token: Hex): Promise<bigint | null> {
   const latest = await c.getBlockNumber()
   const step = 2_000_000n
-  for (let b = 0n; b <= latest; b += step) {
-    const to = b + step - 1n > latest ? latest : b + step - 1n
-    const logs = (await c.getLogs({ address: token, event: TRANSFER, args: { from: ZERO as Hex }, fromBlock: b, toBlock: to } as never).catch(() => [])) as unknown as { blockNumber: bigint }[]
-    if (logs.length) return logs[0]!.blockNumber
+  let first: bigint | null = null
+  for (let to = latest; to >= 0n; to -= step) {
+    const from = to - step + 1n > 0n ? to - step + 1n : 0n
+    const logs = (await c.getLogs({ address: token, event: TRANSFER, args: { from: ZERO as Hex }, fromBlock: from, toBlock: to } as never).catch(() => [])) as unknown as { blockNumber: bigint }[]
+    if (logs.length) first = logs[0]!.blockNumber
+    else if (first !== null) break
+    if (from === 0n) break
   }
-  return null
+  return first
 }
 
 export interface Bundle { block: string; wallets: string[]; sameTx: boolean }
@@ -164,13 +172,20 @@ export async function bundleScan(c: ChainClient, token: Hex, o: { windowBlocks?:
   const raw = (await getSplit(c, token, start, end)) as unknown as { args: { from: string; to: string; value: bigint }; transactionHash: string; blockNumber: bigint }[]
   const cache = new Map<string, boolean>()
   const tok = token.toLowerCase()
+  // contract-or-wallet for every address in the window, all at once (the RPC layer batches them into one request);
+  // asked one by one inside the loop below this was ~70 sequential calls, ~8 s
+  const addrs = [...new Set(raw.slice(0, 600).flatMap((l) => [l.args.from.toLowerCase(), l.args.to.toLowerCase()]))].filter((a) => a !== ZERO && a !== DEAD && a !== tok)
+  // 40 at a time = one batched request each; a lookup that fails is retried one by one in the loop
+  for (let i = 0; i < addrs.length; i += 40) await Promise.all(addrs.slice(i, i + 40).map((a) => isContract(c, a, cache).catch(() => null)))
   // buys: tokens leaving a contract (pool, PoolManager, launchpad) to a plain wallet
   const buys: { wallet: string; block: bigint; tx: string }[] = []
   for (const l of raw) {
     const from = l.args.from.toLowerCase(), to = l.args.to.toLowerCase()
     if (from === ZERO || to === ZERO || to === DEAD || to === tok) continue
     if (buys.some((b) => b.wallet === to)) continue
-    if (!(await isContract(c, from, cache)) || (await isContract(c, to, cache))) continue
+    let fromIs: boolean, toIs: boolean
+    try { fromIs = await isContract(c, from, cache); toIs = await isContract(c, to, cache) } catch { continue } // unknown: skip, never guess
+    if (!fromIs || toIs) continue
     buys.push({ wallet: to, block: l.blockNumber, tx: l.transactionHash })
     if (buys.length >= (o.maxBuyers ?? 60)) break
   }
