@@ -1,4 +1,4 @@
-import { createPublicClient, createWalletClient, defineChain, http, type Chain, type Hex, type PublicClient, type WalletClient } from 'viem';
+import { createPublicClient, createWalletClient, defineChain, http, type Chain, type Hex, type PublicClient, type Transport, type WalletClient } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { LABELS_BY_INDEX, QUARN_ORACLE_ABI, maskToFlags, type OracleRating } from '@quarn/core';
 
@@ -29,6 +29,8 @@ export interface OracleOpts {
   /** server attester key; omit for read-only */
   privateKey?: Hex;
   explorerUrl?: string;
+  /** route reads and writes through the shared RpcLayer instead of a direct http transport */
+  transport?: Transport;
 }
 
 /** Reads and (optionally) writes QuarnOracle. Holds only the attester key, never the owner key. */
@@ -45,11 +47,11 @@ export class OracleClient {
     this.address = o.address;
     this.chainId = o.chainId;
     this.explorerUrl = o.explorerUrl ?? elysiumChain.blockExplorers!.default.url;
-    this.pub = createPublicClient({ chain, transport: http(o.rpcUrl, { timeout: 8000 }) }) as PublicClient;
+    this.pub = createPublicClient({ chain, transport: o.transport ?? http(o.rpcUrl, { timeout: 8000 }) }) as PublicClient;
     if (o.privateKey) {
       const account = privateKeyToAccount(o.privateKey);
       this.attester = account.address;
-      this.wallet = createWalletClient({ chain, account, transport: http(o.rpcUrl, { timeout: 15000 }) });
+      this.wallet = createWalletClient({ chain, account, transport: o.transport ?? http(o.rpcUrl, { timeout: 15000 }) });
     } else {
       this.attester = null;
       this.wallet = null;

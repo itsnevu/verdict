@@ -1,0 +1,362 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { createHash } from 'node:crypto';
+
+/**
+ * The only way out to JSON-RPC. Every viem client the server builds uses `RpcLayer.request` as its transport
+ * (see `rpcTransport` / ChainRegistry), so tools never talk to a node directly.
+ *
+ *   request → single-flight (sha256 of method+params) → cache → limiter (global + per caller)
+ *           → provider with the best health that is not cooling down → retry idempotent reads on
+ *             429 / 5xx / timeout with full-jitter backoff, honouring Retry-After (max 3 attempts)
+ *           → still failing: RpcError RATE_LIMITED / UPSTREAM_ERROR / UPSTREAM_TIMEOUT (retryable)
+ *
+ * eth_getLogs over a numeric range is split adaptively: 5 000 blocks, halved down to 500 (and below,
+ * to a single block) when the node caps the response, and grown again while responses stay small.
+ */
+
+export type RpcErrorCode = 'RATE_LIMITED' | 'UPSTREAM_TIMEOUT' | 'UPSTREAM_ERROR' | 'RANGE_TOO_LARGE';
+
+export class RpcError extends Error {
+  readonly retryable: boolean;
+  constructor(
+    readonly code: RpcErrorCode,
+    message: string,
+    o: { retryable?: boolean; retryAfterMs?: number; status?: number; provider?: string } = {},
+  ) {
+    super(message);
+    this.name = 'RpcError';
+    this.retryable = o.retryable ?? code !== 'RANGE_TOO_LARGE';
+    this.retryAfterMs = o.retryAfterMs;
+    this.status = o.status;
+    this.provider = o.provider;
+  }
+  readonly retryAfterMs?: number;
+  readonly status?: number;
+  readonly provider?: string;
+}
+
+/** A JSON-RPC error answered by the node (revert, bad params…). Not retried; shaped like EIP-1193 so viem decodes it. */
+export class RpcNodeError extends Error {
+  constructor(readonly code: number, message: string, readonly data?: unknown) {
+    super(message);
+    this.name = 'RpcNodeError';
+  }
+}
+
+export type FetchResult = { status: number; headers: { get(name: string): string | null }; body: unknown };
+export type Fetcher = (url: string, payload: unknown, timeoutMs: number) => Promise<FetchResult>;
+
+export const defaultFetcher: Fetcher = async (url, payload, timeoutMs) => {
+  const r = await fetch(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/json' },
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  const text = await r.text();
+  let body: unknown = null;
+  try { body = text ? JSON.parse(text) : null; } catch { body = { error: { code: -32700, message: text.slice(0, 200) } }; }
+  return { status: r.status, headers: r.headers, body };
+};
+
+/** Caller identity for per-caller limits (set by the tool runner with `rpcContext.run`). */
+export const rpcContext = new AsyncLocalStorage<{ caller: string }>();
+
+export interface RpcMetrics {
+  requests: number;
+  cacheHits: number;
+  cacheMisses: number;
+  deduped: number;
+  retries: number;
+  rateLimited: Record<string, number>; // provider host → 429 count
+  errors: Record<string, number>; // code → count
+}
+
+export interface RpcLayerOptions {
+  urls: string[];
+  fetcher?: Fetcher;
+  globalLimit?: number;
+  perCallerLimit?: number;
+  maxAttempts?: number;
+  cooldownMs?: number;
+  timeoutMs?: number;
+  cacheSize?: number;
+  logChunk?: bigint;
+  minLogChunk?: bigint;
+  maxLogChunk?: bigint;
+  sleep?: (ms: number) => Promise<void>;
+  now?: () => number;
+  random?: () => number;
+}
+
+const NON_IDEMPOTENT = new Set(['eth_sendRawTransaction', 'eth_sendTransaction', 'eth_sign', 'personal_sign', 'eth_signTypedData_v4']);
+const RANGE_RE = /limit exceeded|exceed(ed|s)? maximum block range|block range|too many (results|logs|blocks)|query returned more than|response size|ranges over \d+ blocks|range is too large|max range|limit of \d+/i;
+const RATE_RE = /rate.?limit|too many requests|exceeded.*capacity|request limit/i;
+/** The provider cannot serve this kind of request (plan or node limits): try another provider, do not blame the request. */
+const UNSUPPORTED_RE = /specify an address|not supported|unsupported|archive requests require|personal token|method not (found|available)|does not exist\/is not available|require[sd]? (an? )?(api key|paid|dedicated)|free (plan|tier)|on free p/i;
+
+/** Host only: never log a path or query, provider keys often live there. */
+export const hostOf = (url: string): string => { try { return new URL(url).host; } catch { return 'invalid-url'; } };
+
+class Semaphore {
+  private active = 0;
+  private queue: (() => void)[] = [];
+  constructor(private readonly max: number) {}
+  async acquire(): Promise<() => void> {
+    if (this.active >= this.max) await new Promise<void>((r) => this.queue.push(r));
+    this.active++;
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      this.active--;
+      this.queue.shift()?.();
+    };
+  }
+}
+
+class Lru<V> {
+  private map = new Map<string, { v: V; exp: number }>();
+  constructor(private readonly max: number, private readonly now: () => number) {}
+  get(k: string): V | undefined {
+    const e = this.map.get(k);
+    if (!e) return undefined;
+    if (e.exp <= this.now()) { this.map.delete(k); return undefined; }
+    this.map.delete(k); this.map.set(k, e); // refresh recency
+    return e.v;
+  }
+  set(k: string, v: V, ttlMs: number) {
+    if (this.map.has(k)) this.map.delete(k);
+    this.map.set(k, { v, exp: this.now() + ttlMs });
+    while (this.map.size > this.max) this.map.delete(this.map.keys().next().value as string);
+  }
+  get size() { return this.map.size; }
+}
+
+/** What a provider may refuse to serve: getLogs without an address is the common one on public nodes. */
+function capability(method: string, params: unknown[]): string {
+  if (method === 'eth_getLogs') return (params[0] as { address?: unknown } | undefined)?.address ? 'eth_getLogs' : 'eth_getLogs:no-address';
+  return method;
+}
+
+const isNumTag = (t: unknown) => typeof t === 'string' && /^0x[0-9a-f]+$/i.test(t);
+
+/** Cache lifetime in ms, or 0 = do not cache. Data pinned to a block number never changes. */
+export function ttlFor(method: string, params: unknown[], result: unknown): number {
+  const HOUR = 3_600_000, TEN_MIN = 600_000;
+  switch (method) {
+    case 'eth_chainId': case 'net_version': return HOUR;
+    case 'eth_blockNumber': return 1_000;
+    case 'eth_getCode': case 'eth_getStorageAt': case 'eth_getBalance': case 'eth_call': case 'eth_getTransactionCount': {
+      const tag = method === 'eth_call' ? params[1] : params[params.length - 1];
+      return isNumTag(tag) ? TEN_MIN : 3_000;
+    }
+    case 'eth_getTransactionByHash': case 'eth_getTransactionReceipt': return result ? TEN_MIN : 0;
+    case 'eth_getBlockByNumber': return isNumTag(params[0]) && result ? TEN_MIN : 0;
+    case 'eth_getBlockByHash': return result ? TEN_MIN : 0;
+    case 'eth_getLogs': {
+      const f = (params[0] ?? {}) as { fromBlock?: unknown; toBlock?: unknown; blockHash?: unknown };
+      return (isNumTag(f.fromBlock) && isNumTag(f.toBlock)) || f.blockHash ? TEN_MIN : 0;
+    }
+    case 'eth_estimateGas': return 3_000;
+    default: return 0;
+  }
+}
+
+interface Provider { url: string; host: string; score: number; cooldownUntil: number; cannot: Set<string> }
+
+export class RpcLayer {
+  readonly metrics: RpcMetrics = { requests: 0, cacheHits: 0, cacheMisses: 0, deduped: 0, retries: 0, rateLimited: {}, errors: {} };
+  private readonly providers: Provider[];
+  private readonly fetcher: Fetcher;
+  private readonly global: Semaphore;
+  private readonly perCaller = new Map<string, Semaphore>();
+  private readonly inflight = new Map<string, Promise<unknown>>();
+  private readonly cache: Lru<unknown>;
+  private readonly o: Required<Omit<RpcLayerOptions, 'urls' | 'fetcher'>>;
+  private id = 0;
+
+  constructor(opts: RpcLayerOptions) {
+    const urls = opts.urls.map((u) => u.trim()).filter(Boolean);
+    if (!urls.length) throw new Error('RpcLayer needs at least one RPC url');
+    this.providers = urls.map((url) => ({ url, host: hostOf(url), score: 1, cooldownUntil: 0, cannot: new Set<string>() }));
+    this.fetcher = opts.fetcher ?? defaultFetcher;
+    this.o = {
+      globalLimit: opts.globalLimit ?? 5,
+      perCallerLimit: opts.perCallerLimit ?? 2,
+      maxAttempts: opts.maxAttempts ?? 3,
+      cooldownMs: opts.cooldownMs ?? 30_000,
+      timeoutMs: opts.timeoutMs ?? 10_000,
+      cacheSize: opts.cacheSize ?? 5_000,
+      logChunk: opts.logChunk ?? 5_000n,
+      minLogChunk: opts.minLogChunk ?? 500n,
+      maxLogChunk: opts.maxLogChunk ?? 50_000n,
+      sleep: opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms))),
+      now: opts.now ?? Date.now,
+      random: opts.random ?? Math.random,
+    };
+    this.global = new Semaphore(this.o.globalLimit);
+    this.cache = new Lru(this.o.cacheSize, this.o.now);
+  }
+
+  get hosts(): string[] { return this.providers.map((p) => p.host); }
+  get cacheSize(): number { return this.cache.size; }
+
+  /** EIP-1193 entry point (viem `custom` transport). */
+  async request({ method, params = [] }: { method: string; params?: unknown[] | readonly unknown[] }): Promise<unknown> {
+    const p = [...(params ?? [])];
+    if (method === 'eth_getLogs') return this.getLogs(p);
+    return this.cached(method, p);
+  }
+
+  /* ── single-flight + cache ── */
+  private async cached(method: string, params: unknown[]): Promise<unknown> {
+    this.metrics.requests++;
+    const key = createHash('sha256').update(method).update(JSON.stringify(params)).digest('hex');
+    const hit = this.cache.get(key);
+    if (hit !== undefined) { this.metrics.cacheHits++; return hit; }
+    const running = this.inflight.get(key);
+    if (running) { this.metrics.deduped++; return running; }
+    this.metrics.cacheMisses++;
+    const p = this.limited(method, params).then((res) => {
+      const ttl = ttlFor(method, params, res);
+      if (ttl > 0) this.cache.set(key, res, ttl);
+      return res;
+    }).finally(() => this.inflight.delete(key));
+    this.inflight.set(key, p);
+    return p;
+  }
+
+  /* ── limiter ── */
+  private async limited(method: string, params: unknown[]): Promise<unknown> {
+    const caller = rpcContext.getStore()?.caller;
+    let sem: Semaphore | undefined;
+    if (caller) {
+      sem = this.perCaller.get(caller);
+      if (!sem) { sem = new Semaphore(this.o.perCallerLimit); this.perCaller.set(caller, sem); }
+    }
+    const releaseCaller = sem ? await sem.acquire() : null;
+    const releaseGlobal = await this.global.acquire();
+    try { return await this.send(method, params); } finally { releaseGlobal(); releaseCaller?.(); }
+  }
+
+  /* ── failover + retry ── */
+  private pick(exclude: Set<Provider>, cap: string, allowCooling = false): Provider | null {
+    const now = this.o.now();
+    const able = this.providers.filter((p) => !exclude.has(p) && !p.cannot.has(cap));
+    const ready = able.filter((p) => p.cooldownUntil <= now).sort((a, b) => b.score - a.score);
+    if (ready[0] || !allowCooling) return ready[0] ?? null;
+    // all cooling down: after backing off, try the one whose cooldown ends first rather than failing outright
+    return able.sort((a, b) => a.cooldownUntil - b.cooldownUntil)[0] ?? null;
+  }
+
+  private backoff(attempt: number, retryAfterMs?: number): number {
+    const cap = Math.min(2 ** attempt * 250, 4_000);
+    const jitter = Math.floor(this.o.random() * cap);
+    return Math.max(jitter, retryAfterMs ?? 0);
+  }
+
+  private fail(err: RpcError): never {
+    this.metrics.errors[err.code] = (this.metrics.errors[err.code] ?? 0) + 1;
+    throw err;
+  }
+
+  private async send(method: string, params: unknown[]): Promise<unknown> {
+    const attempts = NON_IDEMPOTENT.has(method) ? 1 : this.o.maxAttempts;
+    let last: RpcError | null = null;
+    for (let attempt = 0; attempt < attempts; attempt++) {
+      if (attempt > 0) {
+        this.metrics.retries++;
+        await this.o.sleep(this.backoff(attempt, last?.retryAfterMs));
+      }
+      // one pass over the providers that are not cooling down; a 429 on one moves on to the next
+      const tried = new Set<Provider>();
+      const cap = capability(method, params);
+      for (let p = this.pick(tried, cap, attempt > 0); p; p = this.pick(tried, cap)) {
+        tried.add(p);
+        const outcome = await this.once(p, method, params);
+        if (outcome.ok) return outcome.result;
+        last = outcome.err;
+        if (!outcome.err.retryable) this.fail(outcome.err);
+      }
+    }
+    this.fail(last ?? new RpcError('UPSTREAM_ERROR', 'RPC request failed'));
+  }
+
+  private async once(p: Provider, method: string, params: unknown[]): Promise<{ ok: true; result: unknown } | { ok: false; err: RpcError }> {
+    const payload = { jsonrpc: '2.0', id: ++this.id, method, params };
+    let res: FetchResult;
+    try {
+      res = await this.fetcher(p.url, payload, this.o.timeoutMs);
+    } catch (e) {
+      p.score = Math.max(0, p.score - 0.2);
+      const name = (e as { name?: string })?.name;
+      const timeout = name === 'TimeoutError' || name === 'AbortError';
+      return { ok: false, err: new RpcError(timeout ? 'UPSTREAM_TIMEOUT' : 'UPSTREAM_ERROR', timeout ? `RPC ${p.host} timed out` : `RPC ${p.host} unreachable`, { provider: p.host }) };
+    }
+    const body = res.body as { result?: unknown; error?: { code?: number; message?: string; data?: unknown } } | null;
+    const rpcMsg = body?.error?.message ?? '';
+    if (res.status === 429 || (body?.error && (body.error.code === -32005 || RATE_RE.test(rpcMsg)) && !RANGE_RE.test(rpcMsg))) {
+      const ra = retryAfter(res.headers.get('retry-after'), this.o.now);
+      p.cooldownUntil = this.o.now() + Math.max(this.o.cooldownMs, ra ?? 0);
+      p.score = Math.max(0, p.score - 0.5);
+      this.metrics.rateLimited[p.host] = (this.metrics.rateLimited[p.host] ?? 0) + 1;
+      return { ok: false, err: new RpcError('RATE_LIMITED', `RPC ${p.host} is rate limiting`, { retryAfterMs: ra ?? this.o.cooldownMs, status: 429, provider: p.host }) };
+    }
+    if (res.status >= 500 || (res.status >= 400 && !body?.error)) {
+      p.score = Math.max(0, p.score - 0.2);
+      return { ok: false, err: new RpcError('UPSTREAM_ERROR', `RPC ${p.host} answered HTTP ${res.status}`, { status: res.status, provider: p.host }) };
+    }
+    if (body?.error && UNSUPPORTED_RE.test(rpcMsg)) {
+      p.cannot.add(capability(method, params));
+      return { ok: false, err: new RpcError('UPSTREAM_ERROR', `RPC ${p.host} cannot serve ${capability(method, params)}: ${rpcMsg.slice(0, 120)}`, { provider: p.host }) };
+    }
+    if (body?.error) {
+      if (RANGE_RE.test(rpcMsg)) return { ok: false, err: new RpcError('RANGE_TOO_LARGE', rpcMsg, { retryable: false, provider: p.host }) };
+      p.score = Math.min(1, p.score + 0.05); // the node is healthy, it just said no
+      throw new RpcNodeError(body.error.code ?? -32603, rpcMsg || 'RPC error', body.error.data);
+    }
+    p.score = Math.min(1, p.score + 0.05);
+    return { ok: true, result: body?.result ?? null };
+  }
+
+  /* ── adaptive eth_getLogs ── */
+  private async getLogs(params: unknown[]): Promise<unknown[]> {
+    const filter = (params[0] ?? {}) as Record<string, unknown>;
+    const from = filter.fromBlock, to = filter.toBlock;
+    if (!isNumTag(from) || !isNumTag(to)) return (await this.cached('eth_getLogs', params)) as unknown[];
+    const start = BigInt(from as string), end = BigInt(to as string);
+    const out: unknown[] = [];
+    let size = this.o.logChunk;
+    for (let b = start; b <= end;) {
+      const e = b + size - 1n > end ? end : b + size - 1n;
+      try {
+        const logs = (await this.cached('eth_getLogs', [{ ...filter, fromBlock: hex(b), toBlock: hex(e) }])) as unknown[];
+        out.push(...logs);
+        b = e + 1n;
+        if (logs.length < 1_000 && size < this.o.maxLogChunk) size = size * 2n > this.o.maxLogChunk ? this.o.maxLogChunk : size * 2n;
+      } catch (err) {
+        if (!(err instanceof RpcError) || err.code !== 'RANGE_TOO_LARGE') throw err;
+        const span = e - b + 1n;
+        if (span <= 1n) throw err;
+        // on a limit drop straight to 500 (minLogChunk); only a range that still overflows at 500 is halved further
+        size = span > this.o.minLogChunk ? this.o.minLogChunk : span / 2n;
+        if (size < 1n) size = 1n;
+      }
+    }
+    return out;
+  }
+}
+
+const hex = (n: bigint) => `0x${n.toString(16)}`;
+
+export function retryAfter(v: string | null, now: () => number): number | undefined {
+  if (!v) return undefined;
+  const s = Number(v);
+  if (Number.isFinite(s)) return Math.max(0, s * 1000);
+  const t = Date.parse(v);
+  return Number.isFinite(t) ? Math.max(0, t - now()) : undefined;
+}
+
+/** Split a comma list of RPC urls (RPC_URL may hold several providers, in priority order). */
+export const splitUrls = (s: string | undefined): string[] => (s ?? '').split(',').map((u) => u.trim()).filter(Boolean);

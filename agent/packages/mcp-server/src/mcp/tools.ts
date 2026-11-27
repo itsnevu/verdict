@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { rpcContext } from '../rpc/client.js';
 import {
   SIGNALS, TOOLS, QuarnError, inputsHash, toOracleRating, checkActions, errors, meta, normAddress, scanNextActions, trustScore,
   type Envelope, type ErrorEnvelope, type Label, type NextAction, type ToolName,
@@ -359,7 +360,7 @@ export async function runTool(svc: QuarnService, name: string, raw: unknown, ctx
       const b = await svc.budget(quotaKeyOf(ctx));
       if (b.remainingUnits < cost) throw errors.budget();
     }
-    const out = await t.run(args, ctx, svc);
+    const out = await rpcContext.run({ caller: quotaKeyOf(ctx) }, () => t.run(args, ctx, svc));
     const envelope: Envelope<unknown> = {
       data: out.data,
       brief: out.brief,

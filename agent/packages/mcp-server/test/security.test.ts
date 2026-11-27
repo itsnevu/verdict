@@ -102,7 +102,23 @@ describe('quota and leaderboard cannot be gamed with headers', () => {
 describe('production guards', () => {
   it('refuses demo or short API keys in production', async () => {
     await expect(bootstrap({ NODE_ENV: 'production', API_KEYS: 'dev-key:watch' })).rejects.toThrow(/demo key/);
-    const ok = await bootstrap({ NODE_ENV: 'production', API_KEYS: 'k_9f3c2a7d1e8b4c6a0f5d2e9b7a1c:watch', LOG_LEVEL: 'error' });
+    const ok = await bootstrap({ NODE_ENV: 'production', API_KEYS: 'k_9f3c2a7d1e8b4c6a0f5d2e9b7a1c:watch', LOG_LEVEL: 'error', RPC_URL: 'https://rpc.example' });
     await ok.shutdown();
+  });
+
+  it('refuses to boot without RPC_URL and logs only the RPC host', async () => {
+    await expect(bootstrap({ LOG_LEVEL: 'error' })).rejects.toThrow(/RPC_URL is empty/);
+    const lines: string[] = [];
+    const write = process.stderr.write.bind(process.stderr);
+    process.stderr.write = ((s: string) => { lines.push(String(s)); return true; }) as typeof process.stderr.write;
+    try {
+      const b = await bootstrap({ LOG_LEVEL: 'info', RPC_URL: 'https://elysium.g.alchemy.com/v2/SECRETKEY, https://backup.example/k/OTHER' });
+      await b.shutdown();
+    } finally { process.stderr.write = write; }
+    const rpcLine = lines.find((l) => l.includes('"msg":"rpc"'));
+    expect(rpcLine).toContain('elysium.g.alchemy.com');
+    expect(rpcLine).toContain('backup.example');
+    expect(lines.join('')).not.toContain('SECRETKEY');
+    expect(lines.join('')).not.toContain('OTHER');
   });
 });
