@@ -816,11 +816,11 @@ main:focus { outline: none; }
 /* declared here, not on :root, so var(--font-inter) resolves where next/font's class sets it */
 .cm, .smock, .vcard, .tl, .field-l {
   --mock: Aeonik, var(--font-inter, Inter), ui-sans-serif, system-ui, sans-serif;
-  --display: var(--mock); --sans: var(--mock); font-family: var(--mock);
+  --display: var(--mock); --sans: var(--mock); --mono: var(--mock); font-family: var(--mock);
 }
 .font-inter {
   --inter: var(--font-inter, Inter), ui-sans-serif, system-ui, sans-serif;
-  --display: var(--inter); --sans: var(--inter); font-family: var(--inter);
+  --display: var(--inter); --sans: var(--inter); --mono: var(--inter); font-family: var(--inter);
 }
 
 /* ───────── brand logos (monochrome) ───────── */
@@ -968,3 +968,9 @@ main:focus { outline: none; }
 /* footer X: plain icon, no box */
 .ftr-social a { width: auto; height: auto; padding: 4px; border: 0; border-radius: 6px; }
 .ftr-social svg { width: 18px; height: 18px; }
+
+/* one typeface everywhere (the wordmark's). Numbers stay tabular so price columns line up;
+   real code (docs samples, kbd) keeps a monospace face so it stays readable. */
+:root { --mono: var(--sans); }
+body { font-variant-numeric: tabular-nums; }
+code, pre, kbd, samp, .codeblock, .code { font-family: var(--font-mono), "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace; }

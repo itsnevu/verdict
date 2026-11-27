@@ -77,7 +77,7 @@ export default function Dashboard() {
   const [add, setAdd] = useState('');
   const [addErr, setAddErr] = useState<string | null>(null);
   const [tab, setTab] = useState<'trades' | 'traders' | 'signals' | 'flags' | 'checks'>('trades');
-  const [appr, setAppr] = useState<{ rows?: Approval[]; loading?: boolean; error?: string }>({});
+  const [appr, setAppr] = useState<{ rows?: Approval[]; loading?: boolean; retry?: boolean; error?: string }>({});
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [gate, setGate] = useState<GateItem[]>([]);
   const [rules, setRules] = useState(DEFAULT_RULES);
@@ -219,7 +219,13 @@ export default function Dashboard() {
   const loadApprovals = useCallback(async () => {
     if (!me) return;
     setAppr({ loading: true }); setPicked(new Set());
-    const r = await tool<{ approvals: Approval[] }>('quarn_wallet_approvals', { wallet: me });
+    // the public Elysium RPC rate-limits now and then: retry twice before showing an error
+    let r = await tool<{ approvals: Approval[] }>('quarn_wallet_approvals', { wallet: me });
+    for (let i = 1; i <= 2 && !r.data && /RPC|rate|busy|limit/i.test(`${r.error?.code} ${r.error?.message}`); i++) {
+      setAppr({ loading: true, retry: true });
+      await new Promise((s) => setTimeout(s, 3000 * i));
+      r = await tool<{ approvals: Approval[] }>('quarn_wallet_approvals', { wallet: me });
+    }
     setAppr(r.data ? { rows: r.data.approvals } : { error: r.error?.message ?? 'Could not read approvals' });
   }, [me]);
   useEffect(() => { loadApprovals(); }, [loadApprovals]);
@@ -586,7 +592,7 @@ export default function Dashboard() {
           </div>
           <div className="cm-pane db-scroll">
             <div className="cm-tabs"><span className="on">My approvals</span><button type="button" className="db-mini" onClick={loadApprovals} disabled={appr.loading} aria-label="Reload approvals"><RefreshCw aria-hidden /></button></div>
-            {appr.loading ? <p className="db-empty">Reading approvals for {me ? short(me) : 'your wallet'} on {brand.chain}…</p>
+            {appr.loading ? <p className="db-empty">{appr.retry ? 'The Elysium RPC is busy, retrying…' : `Reading approvals for ${me ? short(me) : 'your wallet'} on ${brand.chain}…`}</p>
               : appr.error ? <p className="db-empty err">{appr.error}</p>
               : !appr.rows?.length ? <p className="db-empty">No live approvals found for {me ? short(me) : 'your wallet'} in the recent window.</p>
               : (

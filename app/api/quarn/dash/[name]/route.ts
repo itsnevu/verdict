@@ -11,7 +11,7 @@ const ALLOWED = new Set(['quarn_scan_token', 'quarn_explain_score', 'quarn_walle
 
 // Read-only results shared across viewers for a short time; identical requests in flight share one call
 const TTL: Record<string, number> = { quarn_holder_map: 180_000, quarn_token_tax: 600_000, quarn_scan_token: 30_000, quarn_explain_score: 30_000, quarn_read_contract: 300_000,
-  quarn_wash_check: 120_000, quarn_lp_status: 120_000, quarn_deployer_history: 600_000, quarn_label_address: 600_000, quarn_wallet_score: 120_000, quarn_wallet_holdings: 60_000 };
+  quarn_wallet_approvals: 60_000, quarn_wash_check: 120_000, quarn_lp_status: 120_000, quarn_deployer_history: 600_000, quarn_label_address: 600_000, quarn_wallet_score: 120_000, quarn_wallet_holdings: 60_000 };
 const g = globalThis as unknown as { __dashc?: Map<string, { at: number; status: number; body: string }>; __dashj?: Map<string, Promise<{ status: number; body: string }>> };
 const cache: Map<string, { at: number; status: number; body: string }> = (g.__dashc ??= new Map());
 const inflight: Map<string, Promise<{ status: number; body: string }>> = (g.__dashj ??= new Map());
