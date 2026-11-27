@@ -21,7 +21,7 @@ export const brand = {
   /** set to the real public repository (no scheme) once it exists; null hides the link */
   repo: null as string | null,
   /** set to the official X profile URL; null hides the link */
-  xUrl: (process.env.NEXT_PUBLIC_X_URL || 'https://x.com/JoinQuarn') as string | null,
+  xUrl: (process.env.NEXT_PUBLIC_X_URL || 'https://x.com/QuarnAgent') as string | null,
   /** where builders reach the team (form, email or X); null hides the "Talk to us" button */
   collabUrl: null as string | null,
 };
@@ -467,5 +467,5 @@ export const footer = {
 
 /** Community links. Set them in env; an unset one shows as a dimmed icon. */
 export const socials = {
-  x: process.env.NEXT_PUBLIC_X_URL || 'https://x.com/JoinQuarn',
+  x: process.env.NEXT_PUBLIC_X_URL || 'https://x.com/QuarnAgent',
 };

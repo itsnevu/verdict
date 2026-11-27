@@ -46,7 +46,7 @@ export default function Header() {
             {nav.map((n) => <Link key={n.href} href={n.href} aria-current={current(n.href)}>{n.label}</Link>)}
           </nav>
           <div className="hdr-cta">
-            {brand.xUrl && <a href={brand.xUrl} target="_blank" rel="noreferrer" className="hdr-x" aria-label="Quarn on X (@JoinQuarn)" title="@JoinQuarn on X"><XIcon /></a>}
+            {brand.xUrl && <a href={brand.xUrl} target="_blank" rel="noreferrer" className="hdr-x" aria-label="Quarn on X (@QuarnAgent)" title="@QuarnAgent on X"><XIcon /></a>}
             <Link href={appHref('/login')} className="hdr-login">Log in</Link>
             <ButtonLink href={cta.docs.href} variant="outline" size="sm">{cta.docs.label}</ButtonLink>
             <ButtonLink href={cta.primary.href} size="sm">{cta.primary.label}</ButtonLink>
@@ -67,7 +67,7 @@ export default function Header() {
           <ButtonLink href={cta.docs.href} variant="outline" block>{cta.docs.label}</ButtonLink>
           <ButtonLink href={appHref('/login')} variant="ghost" block>Log in</ButtonLink>
         </div>
-        {brand.xUrl && <a href={brand.xUrl} target="_blank" rel="noreferrer" className="mnav-x"><XIcon /> Follow @JoinQuarn</a>}
+        {brand.xUrl && <a href={brand.xUrl} target="_blank" rel="noreferrer" className="mnav-x"><XIcon /> Follow @QuarnAgent</a>}
       </nav>
     </>
   );
