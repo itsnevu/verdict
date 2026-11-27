@@ -426,7 +426,7 @@ export default function Dashboard() {
         <form onSubmit={addToken} className="db-add">
           <label className="cm-search">
             <span className="sr-only">Check a token address</span><Search size={13} className="db-search-ic" aria-hidden />
-            <input value={add} onChange={(e) => setAdd(e.target.value)} placeholder="Check a token: paste 0x…" spellCheck={false} aria-invalid={Boolean(addErr)} />
+            <input value={add} onChange={(e) => setAdd(e.target.value)} placeholder="Paste a token 0x…" spellCheck={false} aria-invalid={Boolean(addErr)} />
             <button type="submit" aria-label="Check token"><Plus size={14} aria-hidden /></button>
           </label>
           {addErr && <small className="db-err" role="alert">{addErr}</small>}

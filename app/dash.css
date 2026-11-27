@@ -720,3 +720,8 @@ body.db-resizing-y, body.db-resizing-y * { cursor: row-resize !important; user-s
 .cm.db .db-head > .cm-stats { flex: 1 1 0; min-width: 0; }
 .cm.db .db-idl, .cm.db .db-idl > * { white-space: nowrap; }
 .cm.db .db-idl > span, .cm.db .db-idl > a, .cm.db .db-idl > button { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+
+/* check-token box never clips its button */
+.db-add .cm-search { overflow: hidden; min-width: 0; }
+.db-add .cm-search > button { flex: none; }
+.db-add input { text-overflow: ellipsis; }

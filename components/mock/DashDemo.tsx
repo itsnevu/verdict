@@ -153,7 +153,7 @@ export default function DashDemo({ view: viewProp, onView }: { view: View; onVie
     <div className="cm db cm-demo" ref={root} onPointerEnter={touch} onPointerMove={touch} onKeyDown={touch} role="group" aria-label="Demo of the Quarn dashboard with live Elysium data">
       <aside className="cm-side" aria-label="Watchlist and navigation">
         <span className="cm-logo"><Mark size={18} /> Quarn</span>
-        <div className="db-add"><label className="cm-search"><Search size={13} className="db-search-ic" aria-hidden /><input readOnly placeholder="Check a token: paste 0x…" tabIndex={-1} /><button type="button" tabIndex={-1} aria-label="Check token"><Plus size={14} aria-hidden /></button></label></div>
+        <div className="db-add"><label className="cm-search"><Search size={13} className="db-search-ic" aria-hidden /><input readOnly placeholder="Paste a token 0x…" tabIndex={-1} /><button type="button" tabIndex={-1} aria-label="Check token"><Plus size={14} aria-hidden /></button></label></div>
         <p className="cm-h">Watched</p>
         <ul className="cm-tokens db-scroll">
           {m.tokens.filter((k) => k.logo).slice(0, 4).map((k, i) => (

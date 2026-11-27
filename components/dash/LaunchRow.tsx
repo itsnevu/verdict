@@ -26,7 +26,22 @@ const grad = (a: string) => { let h = 0; for (const c of a) h = (h * 31 + c.char
 
 /** One launch, BasedBot-style but quiet: logo with a launchpad badge, socials, age, cap and holders. */
 export default function LaunchRow({ r, onPick, onFacts, noFacts }: { r: Row; onPick: () => void; onFacts?: (f: Facts) => void; noFacts?: boolean }) {
-  const [broken, setBroken] = useState(false);
+  // logo: the launchpad's image, retried once, then DexScreener / GeckoTerminal via the market route; letters only last
+  const [src, setSrc] = useState<string | null>(r.image);
+  const [tries, setTries] = useState(0);
+  const broken = !src;
+  useEffect(() => { setSrc(r.image); setTries(0); }, [r.image]);
+  const onImgError = () => {
+    const t = tries + 1;
+    setTries(t);
+    if (t === 1 && r.image) { setSrc(null); setTimeout(() => setSrc(`${r.image}${r.image!.includes('?') ? '&' : '?'}retry=1`), 3000); return; }
+    if (t === 2) {
+      setSrc(null);
+      fetch(`/api/quarn/market/${r.token}`).then((x) => x.json()).then((j: { data?: { image?: string | null } | null }) => { if (j.data?.image) setSrc(j.data.image); }).catch(() => {});
+      return;
+    }
+    setSrc(null);
+  };
   // BasedBot-style facts, loaded per row from the chain (cached server-side)
   const [facts, setFacts] = useState<Facts | null>(null);
   useEffect(() => {
@@ -54,8 +69,8 @@ export default function LaunchRow({ r, onPick, onFacts, noFacts }: { r: Row; onP
   };
   return (
     <li className="lr" onClick={onPick} onKeyDown={(e) => { if (e.key === 'Enter') onPick(); }} tabIndex={0} role="button" aria-label={`Open ${r.symbol}`}>
-      <span className="lr-av" style={r.image && !broken ? undefined : { background: grad(r.token) }}>
-        {r.image && !broken ? <img src={r.image} alt="" onError={() => setBroken(true)} /> : r.symbol.slice(0, 2)}
+      <span className="lr-av" style={!broken ? undefined : { background: grad(r.token) }}>
+        {!broken ? <img src={src!} alt="" onError={onImgError} /> : r.symbol.slice(0, 2)}
         {r.pad && (
           <span className="lr-pad" title={`Launched on ${r.pad.name}`} style={{ background: r.pad.icon ? '#0E0F14' : r.pad.color }}>
             {r.pad.icon ? <img src={r.pad.icon} alt="" /> : r.pad.short}
