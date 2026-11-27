@@ -7,7 +7,7 @@ export const dynamic = 'force-dynamic';
 
 /** 1m / 5m / 15m candles for a v4 pool, built from on-chain swaps (no GeckoTerminal). */
 export async function GET(req: Request, { params }: { params: Promise<{ pool: string }> }) {
-  const blocked = await limit('read'); if (blocked) return blocked;
+  const blocked = await limit('chain'); if (blocked) return blocked;
   const { pool } = await params;
   const sp = new URL(req.url).searchParams;
   const token = sp.get('token') ?? '', quote = sp.get('quote') ?? '', iv = sp.get('iv') ?? '1m';

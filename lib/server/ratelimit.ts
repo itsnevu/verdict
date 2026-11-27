@@ -1,38 +1,53 @@
-import { cookies, headers } from 'next/headers';
-import { NextResponse } from 'next/server';
+type Bucket = 'read' | 'chain' | 'tool' | 'heavy'
 
-/**
- * Sliding-window limits for the heavy dashboard routes (bubble map, bundlers, token facts, logos, charts).
- * Keyed by the signed-in session when there is one, else by the client IP. In memory: per server instance.
- */
-const g = globalThis as unknown as { __rl?: Map<string, number[]> };
-const hits = (g.__rl ??= new Map());
+const LIMITS: Record<Bucket, number> = { read: 30, chain: 120, tool: 60, heavy: 20 }
 
-export const LIMITS = {
-  heavy: { max: 20, windowMs: 60_000 },   // quarn_holder_map, bundle scan, token facts
-  tool: { max: 60, windowMs: 60_000 },    // other dashboard tools
-  read: { max: 240, windowMs: 60_000 },   // market, live, chart, logos
-} as const;
+const g = globalThis as any
+if (!g.__rl) g.__rl = new Map<string, number[]>()
+const store = g.__rl as Map<string, number[]>
 
-async function who() {
-  const s = (await cookies()).get('quarn_session')?.value;
-  if (s) return `s:${s.slice(0, 24)}`;
-  const h = await headers();
-  return `ip:${(h.get('x-forwarded-for') ?? '').split(',')[0]?.trim() || h.get('x-real-ip') || 'local'}`;
+function keyOf(req: Request, sessionId: string | null) {
+  if (sessionId) return `s:${sessionId}`
+  if (process.env.TRUST_PROXY === '1') {
+    const real = req.headers.get('x-real-ip') ?? req.headers.get('cf-connecting-ip')
+    if (real) return `ip:${real.trim()}`
+    const xff = req.headers.get('x-forwarded-for')
+    if (xff) {
+      const hops = xff.split(',').map((s) => s.trim()).filter(Boolean)
+      const n = Math.min(Number(process.env.PROXY_HOPS ?? '1') || 1, hops.length)
+      return `ip:${hops[hops.length - n]}`
+    }
+  }
+  return 'ip:local'
 }
 
-/** Returns a 429 response when the caller is over the limit, else null. */
-export async function limit(kind: keyof typeof LIMITS): Promise<NextResponse | null> {
-  const { max, windowMs } = LIMITS[kind];
-  const key = `${kind}:${await who()}`;
-  const now = Date.now();
-  const list = (hits.get(key) ?? []).filter((t: number) => now - t < windowMs);
-  if (list.length >= max) {
-    const retry = Math.ceil((windowMs - (now - list[0]!)) / 1000);
-    return NextResponse.json({ error: { code: 'RATE_LIMITED', message: `Too many requests, try again in ${retry}s` } }, { status: 429, headers: { 'retry-after': String(retry) } });
+function check(req: Request, bucket: Bucket, sessionId: string | null = null) {
+  const cap = LIMITS[bucket]
+  const key = `${bucket}|${keyOf(req, sessionId)}`
+  const now = Date.now()
+  const hits = (store.get(key) ?? []).filter((t) => now - t < 60_000)
+  if (hits.length >= cap) {
+    const wait = Math.ceil((60_000 - (now - hits[0])) / 1000)
+    store.set(key, hits)
+    return { ok: false as const, retryAfter: wait }
   }
-  list.push(now);
-  hits.set(key, list);
-  if (hits.size > 20_000) for (const [k, v] of hits) if (now - (v[v.length - 1] ?? 0) > windowMs) hits.delete(k);
-  return null;
+  hits.push(now)
+  store.set(key, hits)
+  return { ok: true as const, retryAfter: 0 }
+}
+
+// ── compatibility: existing routes call `await limit('read')` and expect a 429 response or null ──
+// The new call `limit(req, bucket, sessionId)` returns { ok, retryAfter } exactly as specified.
+export function limit(req: Request, bucket: Bucket, sessionId?: string | null): { ok: boolean; retryAfter: number }
+export function limit(bucket: Bucket): Promise<Response | null>
+export function limit(a: Request | Bucket, b?: Bucket, c: string | null = null): any {
+  if (typeof a !== 'string') return check(a, b!, c)
+  return (async () => {
+    const { cookies, headers } = await import('next/headers')
+    const raw = (await cookies()).get('quarn_session')?.value ?? (await cookies()).get('qrn_sess')?.value ?? null
+    const req = new Request('http://local/', { headers: await headers() })
+    const r = check(req, a, raw ? raw.slice(0, 32) : null)
+    if (r.ok) return null
+    return Response.json({ error: { code: 'RATE_LIMITED', message: `Too many requests, try again in ${r.retryAfter}s` } }, { status: 429, headers: { 'retry-after': String(r.retryAfter) } })
+  })()
 }

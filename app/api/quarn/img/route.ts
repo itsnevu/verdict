@@ -26,23 +26,56 @@ async function publicHost(host: string) {
   try { const r = await lookup(host, { all: true }); return r.length > 0 && r.every((x) => !privateIp(x.address)) } catch { return false }
 }
 
-async function load(u: URL): Promise<Buffer | null> {
+const MAX_BYTES = 5 * 1024 * 1024
+
+/** One upstream fetch: 6 s budget, redirects refused, body read as a stream and cut off past 5 MB. */
+async function fetchCapped(target: string): Promise<{ status: number; buf?: Buffer; type?: string }> {
+  const ac = new AbortController()
+  const timer = setTimeout(() => ac.abort(), 6000)
+  try {
+    const res = await fetch(target, { signal: ac.signal, redirect: 'manual', headers: { 'user-agent': 'Mozilla/5.0 (compatible; quarn-dashboard)', accept: 'image/*' } })
+    if (res.status >= 300 && res.status < 400) return { status: 400 }
+    if (!res.ok || !res.body) return { status: 502 }
+
+    const reader = res.body.getReader()
+    const chunks: Uint8Array[] = []
+    let total = 0
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      total += value.byteLength
+      if (total > MAX_BYTES) {
+        await reader.cancel()
+        return { status: 413 }
+      }
+      chunks.push(value)
+    }
+
+    const type = res.headers.get('content-type') ?? 'application/octet-stream'
+    return { status: 200, buf: Buffer.concat(chunks), type }
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/** Logo as a 96px PNG, or the HTTP status that explains why not (413 too big, 400 redirect, 502 upstream). */
+async function load(u: URL): Promise<{ buf: Buffer | null; status: number }> {
+  let status = 502
   for (const src of candidates(u)) {
     try {
       if (!(await publicHost(new URL(src).hostname))) continue
-      const r = await fetch(src, { redirect: 'error', headers: { 'user-agent': 'Mozilla/5.0 (compatible; quarn-dashboard)', accept: 'image/*' }, signal: AbortSignal.timeout(12_000) })
-      if (!r.ok || !(r.headers.get('content-type') ?? '').startsWith('image/')) continue
-      if (Number(r.headers.get('content-length') ?? 0) > 8_000_000) continue
-      const raw = Buffer.from(await r.arrayBuffer())
-      if (raw.length > 8_000_000) continue
-      return await sharp(raw, { animated: false }).resize(96, 96, { fit: 'cover' }).png().toBuffer()
-    } catch { /* try the next gateway */ }
+      const r = await fetchCapped(src)
+      status = r.status
+      if (r.status === 413 || r.status === 400) return { buf: null, status: r.status }
+      if (r.status !== 200 || !r.buf || !(r.type ?? '').startsWith('image/')) continue
+      return { buf: await sharp(r.buf, { animated: false }).resize(96, 96, { fit: 'cover' }).png().toBuffer(), status: 200 }
+    } catch { status = 504 /* timeout or network: try the next gateway */ }
   }
-  return null
+  return { buf: null, status }
 }
 
 export async function GET(req: Request) {
-  const blocked = await limit('read'); if (blocked) return blocked
+  const blocked = await limit('chain'); if (blocked) return blocked
   const raw = new URL(req.url).searchParams.get('u') ?? ''
   let u: URL
   try { u = new URL(raw) } catch { return new Response('bad url', { status: 400 }) }
@@ -56,7 +89,10 @@ export async function GET(req: Request) {
   let hit = cache.get(key)
   // a found logo stays a day, a miss is retried after 10 minutes
   if (!hit || Date.now() - hit.at > (hit.buf ? 86_400_000 : 600_000)) {
-    hit = { at: Date.now(), buf: await load(u) }
+    const got = await load(u)
+    if (got.status === 413) return Response.json({ ok: false, error: 'terlalu besar' }, { status: 413 })
+    if (got.status === 400) return Response.json({ ok: false, error: 'redirect ditolak' }, { status: 400 })
+    hit = { at: Date.now(), buf: got.buf }
     cache.set(key, hit)
     if (cache.size > 2000) cache.delete(cache.keys().next().value!)
   }
