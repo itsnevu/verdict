@@ -122,3 +122,10 @@ describe('production guards', () => {
     expect(lines.join('')).not.toContain('OTHER');
   });
 });
+
+describe('admin commands', () => {
+  it('can boot without RPC_URL when they opt out (invite never touches the chain)', async () => {
+    const b = await bootstrap({ LOG_LEVEL: 'error' }, { requireRpc: false });
+    await b.shutdown();
+  });
+});

@@ -16,7 +16,7 @@ import type { Store } from './store/types.js';
 export const migrationsFolder = fileURLToPath(new URL('../drizzle', import.meta.url));
 
 /** Wire config → store, cache, sources, service. Falls back to in-memory when DB/Redis are not configured. */
-export async function bootstrap(env: NodeJS.ProcessEnv = process.env): Promise<{ cfg: Config; svc: QuarnService; log: Logger; shutdown: () => Promise<void> }> {
+export async function bootstrap(env: NodeJS.ProcessEnv = process.env, o: { requireRpc?: boolean } = {}): Promise<{ cfg: Config; svc: QuarnService; log: Logger; shutdown: () => Promise<void> }> {
   const cfg = loadConfig(env);
   const log = createLogger(cfg.LOG_LEVEL);
   let store: Store;
@@ -40,7 +40,8 @@ export async function bootstrap(env: NodeJS.ProcessEnv = process.env): Promise<{
     throw new Error('API_KEYS contains a short or demo key; use random keys of 24+ characters in production');
   }
   for (const k of keys) await store.grantScopes(keyHash(k.key), k.scopes); // only hashes are stored
-  if (!cfg.RPC_URL && cfg.USE_MOCK_SOURCE !== '1') {
+  // admin commands that never touch the chain (invite) opt out; everything that serves tools must have an RPC
+  if (!cfg.RPC_URL && cfg.USE_MOCK_SOURCE !== '1' && o.requireRpc !== false) {
     throw new Error('RPC_URL is empty: set it to one or more Elysium RPC urls (comma separated, in priority order)');
   }
   const chains = new ChainRegistry(cfg.RPC_URL, undefined, cfg.ARCHIVE_RPC_URL);

@@ -10,8 +10,8 @@ import { createHash } from 'node:crypto';
  *             429 / 5xx / timeout with full-jitter backoff, honouring Retry-After (max 3 attempts)
  *           → still failing: RpcError RATE_LIMITED / UPSTREAM_ERROR / UPSTREAM_TIMEOUT (retryable)
  *
- * eth_getLogs over a numeric range is split adaptively: 5 000 blocks, halved down to 500 (and below,
- * to a single block) when the node caps the response, and grown again while responses stay small.
+ * eth_getLogs over a numeric range is tried as asked; when the node caps it, it is split into 5 000-block
+ * chunks, then 500, then halved down to a single block. The size that works is remembered per query shape.
  */
 
 export type RpcErrorCode = 'RATE_LIMITED' | 'UPSTREAM_TIMEOUT' | 'UPSTREAM_ERROR' | 'RANGE_TOO_LARGE';
@@ -173,6 +173,10 @@ export class RpcLayer {
   private readonly perCaller = new Map<string, Semaphore>();
   private readonly inflight = new Map<string, Promise<unknown>>();
   private readonly cache: Lru<unknown>;
+  /** learned eth_getLogs chunk size per query shape, so a narrowed range is not re-discovered on every request */
+  private readonly logSize = new Map<string, bigint>();
+  /** smallest span that overflowed per query shape: growth stays below it */
+  private readonly logCeiling = new Map<string, bigint>();
   private readonly o: Required<Omit<RpcLayerOptions, 'urls' | 'fetcher'>>;
   private id = 0;
 
@@ -327,21 +331,30 @@ export class RpcLayer {
     if (!isNumTag(from) || !isNumTag(to)) return (await this.cached('eth_getLogs', params)) as unknown[];
     const start = BigInt(from as string), end = BigInt(to as string);
     const out: unknown[] = [];
-    let size = this.o.logChunk;
+    const shape = JSON.stringify([filter.address ?? null, filter.topics ?? null]);
+    // try the range as asked first (sparse queries such as a token's first mint span millions of blocks in one call);
+    // only a node limit makes it split: 5 000, then 500, then halving
+    let size = this.logSize.get(shape) ?? end - start + 1n;
     for (let b = start; b <= end;) {
       const e = b + size - 1n > end ? end : b + size - 1n;
       try {
         const logs = (await this.cached('eth_getLogs', [{ ...filter, fromBlock: hex(b), toBlock: hex(e) }])) as unknown[];
         out.push(...logs);
         b = e + 1n;
-        if (logs.length < 1_000 && size < this.o.maxLogChunk) size = size * 2n > this.o.maxLogChunk ? this.o.maxLogChunk : size * 2n;
+        const ceiling = this.logCeiling.get(shape);
+        const cap = ceiling !== undefined && ceiling / 2n < this.o.maxLogChunk ? (ceiling / 2n > 0n ? ceiling / 2n : 1n) : this.o.maxLogChunk;
+        if (logs.length < 1_000 && size < cap) size = size * 2n > cap ? cap : size * 2n;
+        this.logSize.set(shape, size);
       } catch (err) {
         if (!(err instanceof RpcError) || err.code !== 'RANGE_TOO_LARGE') throw err;
         const span = e - b + 1n;
         if (span <= 1n) throw err;
+        const prev = this.logCeiling.get(shape);
+        if (prev === undefined || span < prev) this.logCeiling.set(shape, span);
         // on a limit drop straight to 500 (minLogChunk); only a range that still overflows at 500 is halved further
-        size = span > this.o.minLogChunk ? this.o.minLogChunk : span / 2n;
+        size = span > this.o.logChunk ? this.o.logChunk : span > this.o.minLogChunk ? this.o.minLogChunk : span / 2n;
         if (size < 1n) size = 1n;
+        this.logSize.set(shape, size);
       }
     }
     return out;

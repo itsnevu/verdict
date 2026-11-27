@@ -224,7 +224,7 @@ export default function Dashboard() {
     setAppr({ loading: true }); setPicked(new Set());
     // the public Elysium RPC rate-limits now and then: retry twice before showing an error
     let r = await tool<{ approvals: Approval[] }>('quarn_wallet_approvals', { wallet: me });
-    for (let i = 1; i <= 2 && !r.data && /RPC|rate|busy|limit/i.test(`${r.error?.code} ${r.error?.message}`); i++) {
+    for (let i = 1; i <= 2 && !r.data && /RPC|rate|busy|limit|UNAVAILABLE|reachable/i.test(`${r.error?.code} ${r.error?.message}`); i++) {
       setAppr({ loading: true, retry: true });
       await new Promise((s) => setTimeout(s, 3000 * i));
       r = await tool<{ approvals: Approval[] }>('quarn_wallet_approvals', { wallet: me });
@@ -597,7 +597,13 @@ export default function Dashboard() {
           <div className="cm-pane db-scroll">
             <div className="cm-tabs"><span className="on">My approvals</span><button type="button" className="db-mini" onClick={loadApprovals} disabled={appr.loading} aria-label="Reload approvals"><RefreshCw aria-hidden /></button></div>
             {appr.loading ? <p className="db-empty">{appr.retry ? 'The Elysium RPC is busy, retrying…' : `Reading approvals for ${me ? short(me) : 'your wallet'} on ${brand.chain}…`}</p>
-              : appr.error ? <p className="db-empty err">{appr.error}</p>
+              : appr.error ? (
+                <div className="db-empty">
+                  <p className="err">Couldn&apos;t read approvals for {me ? short(me) : 'your wallet'}: {appr.error}.</p>
+                  <p>Your approvals live onchain, so nothing is lost. Quarn lists every token you allowed a contract to spend, flags unlimited or unknown spenders, and lets you prepare a revoke that you sign yourself.</p>
+                  <button type="button" className="db-act" onClick={loadApprovals}>Try again</button>
+                </div>
+              )
               : !appr.rows?.length ? <p className="db-empty">No live approvals found for {me ? short(me) : 'your wallet'} in the recent window.</p>
               : (
                 <div className="cm-table">

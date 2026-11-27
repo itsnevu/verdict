@@ -177,3 +177,40 @@ describe('RpcLayer provider capabilities', () => {
     expect(f.calls.filter((c) => c.url.includes('public.example'))).toHaveLength(2);
   });
 });
+
+describe('RpcLayer getLogs chunk memory', () => {
+  it('reuses the chunk size it learned for the same query shape', async () => {
+    const f = fake((c) => {
+      const q = c.params[0] as { fromBlock: string; toBlock: string };
+      return Number(BigInt(q.toBlock) - BigInt(q.fromBlock)) + 1 > 500 ? rpcErr('logs count limit exceeded (10000)') : ok([]);
+    });
+    const rpc = new RpcLayer({ urls: ['https://a.example'], fetcher: f.fetcher, ...fast });
+    const q = (from: number, to: number) => ({ method: 'eth_getLogs', params: [{ address: '0xt', topics: ['0xddf2'], fromBlock: `0x${from.toString(16)}`, toBlock: `0x${to.toString(16)}` }] });
+    await rpc.request(q(0, 4_999));
+    const first = f.calls.length;
+    await rpc.request(q(10_000, 14_999));
+    expect(f.calls.length - first).toBe(10); // straight to 500-block chunks: no failed 5 000 probe
+  });
+});
+
+describe('RpcLayer getLogs sparse ranges', () => {
+  it('asks a sparse multi-million block range in one call, and splits to 5 000 only when the node refuses', async () => {
+    const f = fake((c) => {
+      const q = c.params[0] as { fromBlock: string; toBlock: string; topics?: unknown[] };
+      const span = BigInt(q.toBlock) - BigInt(q.fromBlock) + 1n;
+      if (q.topics && span > 5_000n) return rpcErr('logs count limit exceeded (10000)');
+      return ok([]);
+    });
+    const rpc = new RpcLayer({ urls: ['https://a.example'], fetcher: f.fetcher, ...fast });
+    await rpc.request({ method: 'eth_getLogs', params: [{ address: '0xmint', fromBlock: '0x0', toBlock: '0x98967f' }] }); // 10M blocks
+    expect(f.calls).toHaveLength(1);
+    await rpc.request({ method: 'eth_getLogs', params: [{ address: '0xdense', topics: ['0xddf2'], fromBlock: '0x0', toBlock: '0x4e1f' }] }); // 20 000 blocks
+    const spans = f.calls.slice(1).map((c) => { const q = c.params[0] as { fromBlock: string; toBlock: string }; return Number(BigInt(q.toBlock) - BigInt(q.fromBlock)) + 1; });
+    expect(spans[0]).toBe(20_000); // asked as is first
+    expect(spans[1]).toBe(5_000); // then 5 000-block chunks
+    expect(spans.filter((s) => s <= 5_000).reduce((x, y) => x + y, 0)).toBe(20_000); // every block exactly once
+    expect(spans.length).toBeLessThanOrEqual(6); // at most one probe above the limit after learning it
+    await rpc.request({ method: 'eth_getLogs', params: [{ address: '0xdense', topics: ['0xddf2'], fromBlock: '0x4e20', toBlock: '0x9c3f' }] });
+    expect(f.calls.length - 1 - spans.length).toBe(4); // learned: four 5 000-block calls, no failed probe
+  });
+});
