@@ -636,3 +636,24 @@ body.db-resizing-y, body.db-resizing-y * { cursor: row-resize !important; user-s
 .cm.db.cm-demo .cm-head { flex-wrap: nowrap; }
 .cm.db.cm-demo .cm-tokens { flex: none; max-height: none; }
 .cm.db.cm-demo .dd-me span:last-child { color: var(--text-soft); font-size: 11.5px; line-height: 1.45; }
+
+/* launch list fits narrow panels: nothing runs under the MC column, every launchpad chip visible */
+.db-padbar { flex-wrap: wrap; overflow: visible; }
+.db-ltabs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.db-ltabs button { min-width: 0; white-space: nowrap; font-size: 11px !important; gap: 4px; padding: 0 4px !important; }
+.db-ltabs button span { font-size: 9px; padding: 1px 4px; }
+.lr { grid-template-columns: 38px minmax(0, 1fr) auto; gap: 9px; align-items: start; }
+.lr-av { margin-top: 2px; }
+.lr-main { overflow: hidden; }
+.lr-meta { flex-wrap: wrap; row-gap: 3px; min-width: 0; }
+.lr-padname { display: none; }
+.lr-side { min-width: 72px; padding-top: 1px; }
+.lr-prog { width: 72px; }
+.lr-facts { min-width: 0; }
+.lr-facts > span { white-space: nowrap; }
+
+/* facts get their own full-width line under name + MC; tabs size to their labels */
+.lr { grid-template-columns: 38px minmax(0, 1fr) auto; row-gap: 5px; }
+.lr > .lr-facts { grid-column: 2 / -1; margin-top: 0; }
+.db-ltabs { display: flex; }
+.db-ltabs button { flex: 1 1 auto; }

@@ -65,14 +65,6 @@ export default function LaunchRow({ r, onPick, onFacts, noFacts }: { r: Row; onP
           {r.taxPct != null && <span className={`lr-tax ${r.taxPct >= 5 ? 'hi' : ''}`} title="Fee on every buy and sell, set by the creator">Tax {r.taxPct}%</span>}
           {r.pad && <span className="lr-padname">{r.pad.name}</span>}
         </span>
-        {!noFacts && <span className="lr-facts">
-          {facts ? <>
-            <span className={facts.top10 != null && facts.top10 >= 30 ? 'warn' : ''} title="Top 10 holders' share (pools and contracts excluded)"><Crown aria-hidden />{p(facts.top10)}</span>
-            <span className={facts.dev != null && facts.dev >= 5 ? 'warn' : ''} title="Creator still holds"><ChefHat aria-hidden />{p(facts.dev)}</span>
-            <span className={facts.snipers != null && facts.snipers >= 5 ? 'warn' : ''} title={`${facts.snipersCount} first-block buyers still hold`}><Crosshair aria-hidden />{p(facts.snipers)}</span>
-            <span className={facts.paid ? 'ok' : 'off'} title={facts.paid ? 'Paid DexScreener profile' : 'No paid DexScreener profile'}><img className="lr-ds" src="/api/quarn/img?u=https%3A%2F%2Fdexscreener.com%2Ffavicon.png" alt="" width={12} height={12} />{facts.paid ? 'Paid' : 'Unpaid'}</span>
-          </> : <span className="lr-fload" aria-label="Loading token facts" />}
-        </span>}
       </span>
       <span className="lr-side">
         <span className="lr-num">{r.mcap != null ? <><small>MC</small> {usd(r.mcap)}</> : <><small>Liq</small> {usd(r.liq)}</>}</span>
@@ -81,6 +73,14 @@ export default function LaunchRow({ r, onPick, onFacts, noFacts }: { r: Row; onP
           : r.progress != null ? <span className={`lr-prog ${r.stage ?? ''}`}><i style={{ width: `${Math.min(100, r.progress)}%` }} /><span>{r.progress.toFixed(0)}%</span></span>
           : <Plus className="lr-plus" aria-hidden />}
       </span>
+      {!noFacts && <span className="lr-facts">
+          {facts ? <>
+            <span className={facts.top10 != null && facts.top10 >= 30 ? 'warn' : ''} title="Top 10 holders' share (pools and contracts excluded)"><Crown aria-hidden />{p(facts.top10)}</span>
+            <span className={facts.dev != null && facts.dev >= 5 ? 'warn' : ''} title="Creator still holds"><ChefHat aria-hidden />{p(facts.dev)}</span>
+            <span className={facts.snipers != null && facts.snipers >= 5 ? 'warn' : ''} title={`${facts.snipersCount} first-block buyers still hold`}><Crosshair aria-hidden />{p(facts.snipers)}</span>
+            <span className={facts.paid ? 'ok' : 'off'} title={facts.paid ? 'Paid DexScreener profile' : 'No paid DexScreener profile'}><img className="lr-ds" src="/api/quarn/img?u=https%3A%2F%2Fdexscreener.com%2Ffavicon.png" alt="" width={12} height={12} />{facts.paid ? 'Paid' : 'Unpaid'}</span>
+          </> : <span className="lr-fload" aria-label="Loading token facts" />}
+        </span>}
     </li>
   );
 }

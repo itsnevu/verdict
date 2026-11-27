@@ -10,7 +10,7 @@ export async function GET() {
   try {
     const j = JSON.parse(await gtGet('/networks/elysium/new_pools?page=1&include=base_token')) as { included?: { id: string; attributes: { image_url?: string | null; symbol?: string } }[]; data?: { attributes: { name: string; address: string; pool_created_at: string; reserve_in_usd: string; volume_usd?: { h24?: string } }; relationships?: { base_token?: { data?: { id: string } }; dex?: { data?: { id: string } } } }[] };
     const img = new Map((j.included ?? []).map((t) => [t.id, t.attributes.image_url && !t.attributes.image_url.includes('missing') ? t.attributes.image_url : null]));
-    const data = (j.data ?? []).slice(0, 12).map((p) => ({
+    const data = (j.data ?? []).slice(0, 20).map((p) => ({
       image: (img.get(p.relationships?.base_token?.data?.id ?? '') ?? null) as string | null,
       name: p.attributes.name,
       pool: p.attributes.address,

@@ -121,7 +121,8 @@ export default function Dashboard() {
   // DEX Paid status for the fresh launches, polled every 30 s (shared server cache)
   const [paidMap, setPaidMap] = useState<Record<string, boolean>>({});
   const [toasts, setToasts] = useState<{ id: string; token: string; symbol: string; image: string | null }[]>([]);
-  const padName = (p: Pad | null | undefined) => p?.name ?? 'Other';
+  // unnamed factories group under Other instead of showing a raw address
+  const padName = (p: Pad | null | undefined) => (!p || /^Factory 0x/.test(p.name) ? 'Other' : p.name);
   const keep = (token: string, tax: number | null | undefined, holders: number | null | undefined, pad?: Pad | null) => {
     if (lf.pad && padName(pad) !== lf.pad) return false;
     if (lf.paid && !(paidMap[token] ?? facts.current[token]?.paid)) return false;
@@ -620,7 +621,7 @@ export default function Dashboard() {
           <div className="db-padbar" role="group" aria-label="Filter by launchpad">
             <button type="button" className={!lf.pad ? 'on' : ''} onClick={() => setLf((x) => ({ ...x, pad: null }))}>All launchpads</button>
             {padsSeen.map(([name, pad, n]) => (
-              <button type="button" key={name} className={lf.pad === name ? 'on' : ''} onClick={() => setLf((x) => ({ ...x, pad: x.pad === name ? null : name }))} title={`${n} on ${name}`}>
+              <button type="button" key={name} className={lf.pad === name ? 'on' : ''} onClick={() => { setLf((x) => ({ ...x, pad: x.pad === name ? null : name })); if (name !== 'Montra' && lf.pad !== name) setLtab('pairs'); }} title={`${n} on ${name}`} aria-pressed={lf.pad === name}>
                 {pad?.icon ? <img src={pad.icon} alt="" width={12} height={12} /> : <i style={{ background: pad?.color ?? '#8A8FA0' }}>{pad?.short ?? '?'}</i>}{name}<small>{n}</small>
               </button>
             ))}
@@ -642,7 +643,7 @@ export default function Dashboard() {
             </div>
           )}
           <div className="db-ltabs" role="tablist">
-            {([['new', 'New'], ['stretch', 'Stretch'], ['migrated', 'Migrated'], ['pairs', 'All pairs']] as const).map(([k, l]) => (
+            {([['new', 'New'], ['stretch', 'Stretch'], ['migrated', 'Migrated'], ['pairs', 'Pairs']] as const).map(([k, l]) => (
               <button key={k} type="button" role="tab" aria-selected={ltab === k} className={ltab === k ? 'on' : ''} onClick={() => setLtab(k)}>
                 {l}<span>{k === 'pairs' ? (pools?.length ?? '') : (launches?.[k].length ?? '')}</span>
               </button>
