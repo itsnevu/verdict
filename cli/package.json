@@ -1,0 +1,26 @@
+{
+  "name": "quarn",
+  "version": "0.1.0",
+  "description": "Connect Quarn (onchain ratings and safe transaction prep over MCP) to Claude Code, Codex, Cursor and Droid in one command.",
+  "type": "module",
+  "bin": {
+    "quarn": "bin/quarn.mjs"
+  },
+  "files": [
+    "bin",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=18.17"
+  },
+  "keywords": [
+    "mcp",
+    "claude-code",
+    "codex",
+    "cursor",
+    "onchain",
+    "elysium",
+    "quarn"
+  ],
+  "homepage": "https://quarn.xyz"
+}
