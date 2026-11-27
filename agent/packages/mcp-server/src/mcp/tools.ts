@@ -14,13 +14,15 @@ export interface CallCtx {
   agentId: string;
   apiKey: string | null;
   ip?: string;
+  /** wallet of a signed-in dashboard user (verified X-Quarn-Session); each gets their own quota and RPC slots */
+  user?: string | null;
 }
 
 /** sha256 of the API key; what ownership and authenticated quota are bound to */
 // The 'verdict-key:' salt predates the Quarn rename. Keep it: changing it voids every stored API key.
 export const keyHash = (apiKey: string) => sha(`verdict-key:${apiKey}`);
-/** quota identity: the API key when present, else the client IP (headers cannot reset it) */
-export const quotaKeyOf = (c: CallCtx) => (c.apiKey ? `key:${keyHash(c.apiKey).slice(0, 24)}` : `ip:${c.ip ?? c.agentId}`);
+/** quota identity: the API key when present, else the signed-in wallet, else the client IP (headers cannot reset it) */
+export const quotaKeyOf = (c: CallCtx) => (c.apiKey ? `key:${keyHash(c.apiKey).slice(0, 24)}` : c.user ? `user:${c.user.toLowerCase()}` : `ip:${c.ip ?? c.agentId}`);
 
 const addr = z.string().describe('token contract address, 0x + 40 hex (any case)');
 const LABELS = ['HEALTHY', 'WATCH', 'DECAYING', 'COLLAPSING', 'DEAD'] as const;

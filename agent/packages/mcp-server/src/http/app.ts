@@ -38,9 +38,26 @@ export function buildApp(svc: QuarnService, o: { trustProxyHops?: number; accoun
     return payload;
   });
 
+  // The dashboard reaches the API from one server for every user: a valid X-Quarn-Session names the user, so each
+  // signed-in wallet gets its own rate limit, quota and RPC slots. Only a verified session counts (a made-up token
+  // cannot buy a fresh bucket); a missing, invalid or expired one falls back to the IP.
+  const userCache = new Map<string, { at: number; user: string | null }>();
+  const userOf = async (req: FastifyRequest): Promise<string | null> => {
+    const h = req.headers['x-quarn-session'];
+    const token = Array.isArray(h) ? h[0] : h;
+    if (!token) return null;
+    const hit = userCache.get(token);
+    if (hit && Date.now() - hit.at < 60_000) return hit.user;
+    const user = await sessionUser(svc.store, token).catch(() => null);
+    userCache.set(token, { at: Date.now(), user });
+    if (userCache.size > 5000) userCache.delete(userCache.keys().next().value!);
+    return user;
+  };
+
   const limit = async (req: FastifyRequest, reply: FastifyReply, bucket: string) => {
     const max = LIMITS[bucket] ?? LIMITS.default!;
-    const r = await rateLimit(svc.cache, `${bucket}:${req.ip}`, max, 60);
+    const who = (await userOf(req)) ?? req.ip;
+    const r = await rateLimit(svc.cache, `${bucket}:${who}`, max, 60);
     reply.header('X-RateLimit-Limit', r.limit).header('X-RateLimit-Remaining', r.remaining).header('X-RateLimit-Reset', r.reset);
     if (!r.ok) {
       const e = errors.rateLimited(r.reset);
@@ -50,10 +67,17 @@ export function buildApp(svc: QuarnService, o: { trustProxyHops?: number; accoun
     return true;
   };
 
+  const userCtx = async (req: FastifyRequest): Promise<CallCtx> => {
+    const base = ctxOf(req);
+    if (base.apiKey) return base;
+    const user = await userOf(req);
+    return user ? { ...base, user } : base;
+  };
+
   const tool = (bucket: string, name: string, args: (req: FastifyRequest) => unknown, cacheSeconds?: number) =>
     async (req: FastifyRequest, reply: FastifyReply) => {
       if (!(await limit(req, reply, bucket))) return reply;
-      const out = await runTool(svc, name, args(req), ctxOf(req));
+      const out = await runTool(svc, name, args(req), await userCtx(req));
       if (out.ok && cacheSeconds) reply.header('Cache-Control', `public, max-age=${cacheSeconds}`);
       return reply.code(out.ok ? 200 : out.status).send(out.envelope);
     };
@@ -193,7 +217,7 @@ export function buildApp(svc: QuarnService, o: { trustProxyHops?: number; accoun
   // MCP Streamable HTTP, stateless: JSON responses, no sessions, no server-initiated stream.
   app.post('/mcp', async (req, reply) => {
     if (!(await limit(req, reply, 'mcp'))) return reply;
-    const res = await handleRpcPayload(svc, req.body, ctxOf(req));
+    const res = await handleRpcPayload(svc, req.body, await userCtx(req));
     if (res === null) return reply.code(202).send();
     return reply.header('content-type', 'application/json').send(res);
   });
