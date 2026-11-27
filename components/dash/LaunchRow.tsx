@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, ChefHat, Copy, Crosshair, Crown, Globe, Plus, Send, Users } from 'lucide-react';
 import QuickCheck from './QuickCheck';
+import LinkHover, { previewable } from './LinkHover';
 
 export type Pad = { name: string; short: string; color: string; icon: string | null };
 export type Row = {
@@ -137,8 +138,13 @@ export default function LaunchRow({ r, onPick, onFacts, noFacts }: { r: Row; onP
           <button type="button" className={`lr-ca ${copied ? 'ok' : ''}`} onClick={copyCa} onKeyDown={(e) => e.stopPropagation()} aria-label={copied ? 'Contract address copied' : `Copy contract address ${r.token}`} title={copied ? 'Copied' : `Copy CA · ${r.token.slice(0, 6)}…${r.token.slice(-4)}`}>
             {copied ? <Check aria-hidden /> : <Copy aria-hidden />}<span>{copied ? 'Copied' : 'CA'}</span>
           </button>
-          {r.website && <a href={r.website} target="_blank" rel="noreferrer" onClick={stop} aria-label="Website" title={r.website}><Globe aria-hidden /></a>}
-          {r.x && <a href={r.x} target="_blank" rel="noreferrer" onClick={stop} aria-label="X" title={r.x}><X /></a>}
+          {/* hovering X (profile or post) or a GitHub website shows a preview card; clicking still opens the link */}
+          {r.website && (previewable(r.website)
+            ? <LinkHover href={r.website} label="Website"><Globe aria-hidden /></LinkHover>
+            : <a href={r.website} target="_blank" rel="noreferrer" onClick={stop} aria-label="Website" title={r.website}><Globe aria-hidden /></a>)}
+          {r.x && (previewable(r.x)
+            ? <LinkHover href={r.x} label="X"><X /></LinkHover>
+            : <a href={r.x} target="_blank" rel="noreferrer" onClick={stop} aria-label="X" title={r.x}><X /></a>)}
           {r.telegram && <a href={r.telegram} target="_blank" rel="noreferrer" onClick={stop} aria-label="Telegram" title={r.telegram}><Send aria-hidden /></a>}
           {r.taxPct != null && <span className={`lr-tax ${r.taxPct >= 5 ? 'hi' : ''}`} title="Fee on every buy and sell, set by the creator">Tax {r.taxPct}%</span>}
           {r.pad && <span className="lr-padname">{r.pad.name}</span>}

@@ -78,7 +78,7 @@ export function preflightLines(p: PreflightParts): Line[] {
   else out.push({ check: 'liquidity', status: l.risk === 'high' ? 'warn' : 'ok', text: l.status === 'position-based' ? 'Liquidity: Uniswap v4 positions, owner can pull it' : l.status === 'concentrated' ? 'Liquidity: v3 positions, owner can pull it' : `Liquidity: ${l.status}` });
   const b = p.bundle;
   if (!b) out.push({ check: 'bundlers', status: 'unknown', text: 'Launch wallets: launch not found' });
-  else out.push({ check: 'bundlers', status: b.verdict === 'heavy' ? 'stop' : b.verdict === 'moderate' ? 'warn' : 'ok', text: b.verdict === 'clean' ? 'Launch wallets: no bundles found' : `Launch wallets: ${b.verdict} bundle, ${b.heldShare}% of supply still held` });
+  else out.push({ check: 'bundlers', status: b.verdict === 'heavy' ? 'stop' : b.verdict === 'moderate' ? 'warn' : 'ok', text: b.verdict === 'clean' ? 'Launch wallets: no bundles found' : b.heldShare === 0 ? `Launch wallets: ${b.verdict} bundle, all sold (0% of supply left)` : `Launch wallets: ${b.verdict} bundle, still holding ${b.heldShare}% of supply` });
   if (p.policy) out.push({ check: 'rules', status: p.policy.allowed ? 'ok' : 'stop', text: p.policy.allowed ? 'Your QUARN.md rules: allowed' : `Your QUARN.md: ${p.policy.violations.join('; ')}` });
   return out;
 }
