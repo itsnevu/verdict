@@ -55,8 +55,17 @@ export async function middleware(req: NextRequest) {
   // ── pages ──
   const host = (req.headers.get('host') ?? '').split(':')[0].toLowerCase()
   const sub = host.split('.')[0]
-  const signedIn = await hasSession(req)
   const isDash = pathname === '/app' || pathname.startsWith('/app/')
+
+  // login and the dashboard live only on app.*: quarn.xyz/login → app.quarn.xyz/login (same for docs.* and previews)
+  if (sub !== 'app' && (pathname === '/login' || isDash) && !/^\d+\.\d+\.\d+\.\d+$/.test(host)) {
+    const full = req.headers.get('host') ?? ''
+    const base = sub === 'docs' ? full.slice('docs.'.length) : full
+    const proto = req.headers.get('x-forwarded-proto') ?? req.nextUrl.protocol.replace(':', '')
+    return NextResponse.redirect(`${proto}://app.${base}${pathname}${req.nextUrl.search}`, 308)
+  }
+
+  const signedIn = await hasSession(req)
   if (isDash && !signedIn) return NextResponse.redirect(new URL('/login', req.url))
 
   if (sub === 'app') {
