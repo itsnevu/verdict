@@ -5,7 +5,9 @@ import { usePathname } from 'next/navigation';
 import { ArrowUpRight } from 'lucide-react';
 import Logo from './Logo';
 import { ButtonLink } from './ui/Button';
-import { appHref, cta, nav } from '@/lib/site-data';
+import { appHref, brand, cta, nav } from '@/lib/site-data';
+
+const XIcon = () => <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden><path fill="currentColor" d="M18.2 2h3.4l-7.4 8.5L23 22h-6.8l-5.3-7-6.1 7H1.4l7.9-9L1 2h7l4.8 6.4L18.2 2zm-1.2 18h1.9L7.1 4H5.1l11.9 16z" /></svg>;
 
 export default function Header() {
   const path = usePathname();
@@ -44,6 +46,7 @@ export default function Header() {
             {nav.map((n) => <Link key={n.href} href={n.href} aria-current={current(n.href)}>{n.label}</Link>)}
           </nav>
           <div className="hdr-cta">
+            {brand.xUrl && <a href={brand.xUrl} target="_blank" rel="noreferrer" className="hdr-x" aria-label="Quarn on X (@JoinQuarn)" title="@JoinQuarn on X"><XIcon /></a>}
             <Link href={appHref('/login')} className="hdr-login">Log in</Link>
             <ButtonLink href={cta.docs.href} variant="outline" size="sm">{cta.docs.label}</ButtonLink>
             <ButtonLink href={cta.primary.href} size="sm">{cta.primary.label}</ButtonLink>
@@ -64,6 +67,7 @@ export default function Header() {
           <ButtonLink href={cta.docs.href} variant="outline" block>{cta.docs.label}</ButtonLink>
           <ButtonLink href={appHref('/login')} variant="ghost" block>Log in</ButtonLink>
         </div>
+        {brand.xUrl && <a href={brand.xUrl} target="_blank" rel="noreferrer" className="mnav-x"><XIcon /> Follow @JoinQuarn</a>}
       </nav>
     </>
   );
