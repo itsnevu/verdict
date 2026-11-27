@@ -2,6 +2,7 @@ import { db } from '../lib/db'
 import { fetchLogs } from '../lib/logsource'
 import { rawCall } from '../lib/rpc/proxy'
 import { rebuildBuckets } from '../lib/candles'
+import { batch } from '../lib/rpcbatch'
 
 const V4_SWAP = '0x40e9cecb9f5f1f1c5b9c97dec2917b7ee92e57ba5563708daca94dd84ad7112f'
 const V2_SWAP = '0xd78ad95fa46c994b6551d0da85fc275fe613ce37657fb8d5e3d130840159d822'
@@ -57,11 +58,29 @@ async function tick() {
           .run(Date.now(), p.pool, String((e as Error).message).slice(0, 200))
       }
     }
+    await fillTraders()
   } catch {
     // retried on the next tick
   } finally {
     g.__tick.running = false
   }
+}
+
+// background lookups go to a second RPC so they never spend the primary's rate limit (Kinetiq answers 429 on bursts)
+const BG_RPC = process.env.ELYSIUM_BG_RPC_URL || 'https://elysium-rpc.publicnode.com'
+
+/** Trader of each swap = sender of its transaction. Newest first, 300 transactions per tick, batched. */
+async function fillTraders() {
+  const txs = (db.prepare('SELECT DISTINCT tx_hash FROM swaps WHERE trader IS NULL ORDER BY block DESC LIMIT 300').all() as { tx_hash: string }[]).map((r) => r.tx_hash)
+  if (!txs.length) return
+  const got = await batch(txs.map((h) => ({ method: 'eth_getTransactionByHash', params: [h] })), BG_RPC)
+  const set = db.prepare('UPDATE swaps SET trader = ? WHERE tx_hash = ?')
+  db.transaction(() => {
+    txs.forEach((h, i) => {
+      const from = (got[i] as { from?: string } | null)?.from
+      if (from) set.run(from.toLowerCase(), h)
+    })
+  })()
 }
 
 async function ensureBlocks(logs: any[]) {

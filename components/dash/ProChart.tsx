@@ -73,8 +73,10 @@ export default function ProChart({ chain, pool, token, sym, quote, quoteAddr, qu
 
   const [iv, setIv] = useState<Iv>('15m');
   const [kind, setKind] = useState<'candle' | 'line'>('candle');
-  const [unit, setUnit] = useState<'price' | 'mcap'>('price');
+  const [unitPick, setUnit] = useState<'price' | 'mcap'>('mcap');
   const [cur, setCur] = useState<'usd' | 'token'>('usd');
+  // market cap needs the supply (mcapPerPrice) and USD; until both are there the chart shows price
+  const unit: 'price' | 'mcap' = unitPick === 'mcap' && mcapPerPrice && cur === 'usd' ? 'mcap' : 'price';
   const [ind, setInd] = useState<Set<Ind>>(new Set(['vol']));
   const [indOpen, setIndOpen] = useState(false);
   const [tool, setTool] = useState<Tool>('cross');

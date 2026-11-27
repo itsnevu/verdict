@@ -5,14 +5,14 @@
 const RPC = process.env.ELYSIUM_RPC_URL ?? 'https://rpc.elysium.kinetiq.xyz'
 const CHUNK = 50
 
-export async function batch(calls: { method: string; params: unknown[] }[]): Promise<unknown[]> {
+export async function batch(calls: { method: string; params: unknown[] }[], url: string = RPC): Promise<unknown[]> {
   const out: unknown[] = new Array(calls.length).fill(null)
   const chunks: number[][] = []
   for (let i = 0; i < calls.length; i += CHUNK) chunks.push([...Array(Math.min(CHUNK, calls.length - i)).keys()].map((k) => i + k))
   await Promise.all(chunks.map(async (idx) => {
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
-        const r = await fetch(RPC, {
+        const r = await fetch(url, {
           method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(12_000),
           body: JSON.stringify(idx.map((i) => ({ jsonrpc: '2.0', id: i, method: calls[i]!.method, params: calls[i]!.params }))),
         })

@@ -75,4 +75,8 @@ export function migrate() {
   addColumn('pools', 'dec_base', 'INTEGER')
   addColumn('pools', 'dec_quote', 'INTEGER')
   addColumn('pools', 'start_block', 'INTEGER')
+  // the wallet that sent each swap's transaction (v4 logs only name the router), filled by the indexer
+  addColumn('swaps', 'trader', 'TEXT')
+  db.exec('CREATE INDEX IF NOT EXISTS swaps_trader_ts ON swaps (trader, ts)')
+  db.exec('CREATE INDEX IF NOT EXISTS swaps_untraded ON swaps (block) WHERE trader IS NULL')
 }
