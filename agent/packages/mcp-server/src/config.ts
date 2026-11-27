@@ -11,6 +11,10 @@ const Env = z.object({
   /** RPC that serves historical state, used to find who deployed a contract */
   ARCHIVE_RPC_URL: z.string().optional(),
   RPC_LOG_RANGE: z.coerce.number().int().positive().default(400000),
+  /** RPC requests in flight at once, all callers together. Two public Elysium RPCs answer in 0.1-0.5 s, so 5 made every dashboard view queue. */
+  RPC_CONCURRENCY: z.coerce.number().int().min(1).max(200).default(24),
+  /** RPC requests in flight at once per caller. The dashboard reaches the API as one caller for every user, so 2 serialised a whole scan. */
+  RPC_PER_CALLER: z.coerce.number().int().min(1).max(100).default(12),
   DEX_BASE_URL: z.string().default('https://api.dexscreener.com'),
   DEX_CHAIN_ID: z.string().default('elysium'),
   BASEDBOT_BASE_URL: z.string().optional(),

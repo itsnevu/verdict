@@ -113,7 +113,7 @@ export default function ProChart({ chain, pool, token, sym, quote, quoteAddr, qu
     let live = true;
     const get = () => fetch(`/api/quarn/marks/${token}`, { cache: 'no-store' }).then((r) => r.json()).then((j: { data?: Marks }) => { if (live && j.data) setMarks(j.data); }).catch(() => null);
     setMarks(null); get();
-    const id = setInterval(() => { if (document.visibilityState !== 'hidden') get(); }, 30_000);
+    const id = setInterval(() => { if (document.visibilityState !== 'hidden') get(); }, 60_000);
     return () => { live = false; clearInterval(id); };
   }, [token]);
 

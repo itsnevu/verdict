@@ -157,7 +157,7 @@ async function tweetsOf(token: string): Promise<Tweet[]> {
 export async function marksFor(token: string): Promise<Marks> {
   const t = token.toLowerCase()
   const hit = cache.get(t)
-  if (hit && Date.now() - hit.at < 30_000) return hit.v
+  if (hit && Date.now() - hit.at < 60_000) return hit.v
   const [d, paid, tweets] = await Promise.all([devOf(t).catch(() => null), paidOf(t), tweetsOf(t)])
   let dev: Marks['dev'] = null, trades: DevTrade[] = []
   if (d) {

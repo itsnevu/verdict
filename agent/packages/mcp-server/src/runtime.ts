@@ -44,7 +44,7 @@ export async function bootstrap(env: NodeJS.ProcessEnv = process.env, o: { requi
   if (!cfg.RPC_URL && cfg.USE_MOCK_SOURCE !== '1' && o.requireRpc !== false) {
     throw new Error('RPC_URL is empty: set it to one or more Elysium RPC urls (comma separated, in priority order)');
   }
-  const chains = new ChainRegistry(cfg.RPC_URL, undefined, cfg.ARCHIVE_RPC_URL);
+  const chains = new ChainRegistry(cfg.RPC_URL, undefined, cfg.ARCHIVE_RPC_URL, { globalLimit: cfg.RPC_CONCURRENCY, perCallerLimit: cfg.RPC_PER_CALLER });
   log.info('rpc', { hosts: chains.layer('elysium').hosts, archive: splitUrls(cfg.ARCHIVE_RPC_URL).map(hostOf) });
   const sources = buildSources(cfg, chains);
   log.info('sources', { enabled: sources.map((s) => s.name), disabled: cfg.DISABLE_SOURCES });
