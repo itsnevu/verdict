@@ -860,7 +860,7 @@ export default function Dashboard() {
             if (ltab === 'pairs') return !pools ? <p className="db-empty">Loading…</p> : (
               <ul className="lr-list">
                 {pools.filter((p) => p.token && keep(p.token, null, null, p.pad)).slice(0, 10).map((p) => (
-                  <LaunchRow key={p.pool} onPick={() => pick(p.token!)} onFacts={onFacts(p.token!)} r={{ token: p.token!, symbol: p.name.split(' / ')[0] ?? p.name, name: `/ ${p.name.split(' / ')[1] ?? ''}`, image: p.image, pad: p.pad, website: p.website, x: p.x, telegram: p.telegram, bornAt: Date.parse(p.createdAt), liq: p.liquidityUsd, stage: null }} />
+                  <LaunchRow key={p.pool} onPick={() => pick(p.token!)} onFacts={onFacts(p.token!)} r={{ token: p.token!, symbol: p.name.split(' / ')[0] ?? p.name, name: `/ ${p.name.split(' / ')[1] ?? ''}`, image: p.image, pad: p.pad, website: p.website, x: p.x, telegram: p.telegram, bornAt: Date.parse(p.createdAt), liq: p.liquidityUsd, vol: p.volume24h, stage: null }} />
                 ))}
               </ul>
             );
@@ -870,7 +870,7 @@ export default function Dashboard() {
             return (
               <ul className="lr-list">
                 {rows.slice(0, 10).map((l) => (
-                  <LaunchRow key={l.address} onPick={() => pick(l.address)} onFacts={onFacts(l.address)} r={{ token: l.address, symbol: l.symbol, name: l.name, image: l.image, pad: l.pad, website: l.website, x: l.x, telegram: l.telegram, bornAt: l.launchedAt, mcap: l.marketCapUsd, holders: l.holders, taxPct: l.taxPct, creator: l.creator, progress: ltab === 'migrated' ? null : l.progress, stage: ltab, curve: l.curve !== false, know: l.know }} />
+                  <LaunchRow key={l.address} onPick={() => pick(l.address)} onFacts={onFacts(l.address)} r={{ token: l.address, symbol: l.symbol, name: l.name, image: l.image, pad: l.pad, website: l.website, x: l.x, telegram: l.telegram, bornAt: l.launchedAt, mcap: l.marketCapUsd, vol: l.volume24hUsd, holders: l.holders, taxPct: l.taxPct, creator: l.creator, progress: ltab === 'migrated' ? null : l.progress, stage: ltab, curve: l.curve !== false, know: l.know }} />
                 ))}
               </ul>
             );

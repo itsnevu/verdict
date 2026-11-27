@@ -1,13 +1,13 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { Check, ChefHat, Copy, Crosshair, Crown, Globe, Plus, Send } from 'lucide-react';
+import { Check, ChefHat, Copy, Crosshair, Crown, Globe, Plus, Send, Users } from 'lucide-react';
 import QuickCheck from './QuickCheck';
 
 export type Pad = { name: string; short: string; color: string; icon: string | null };
 export type Row = {
   token: string; symbol: string; name?: string; image: string | null; pad: Pad | null;
   website: string | null; x: string | null; telegram: string | null;
-  bornAt: number | null; mcap?: number | null; liq?: number | null; holders?: number | null;
+  bornAt: number | null; mcap?: number | null; liq?: number | null; holders?: number | null; vol?: number | null;
   progress?: number | null; stage?: 'new' | 'stretch' | 'migrated' | null;
   taxPct?: number | null;
   creator?: string | null;
@@ -27,6 +27,28 @@ const age = (t: number | null) => {
   return s < 60 ? `${Math.round(s)}s` : s < 3600 ? `${Math.round(s / 60)}m` : s < 86400 ? `${Math.round(s / 3600)}h` : `${Math.round(s / 86400)}d`;
 };
 const usd = (n?: number | null) => (n == null ? '—' : n >= 1e6 ? `$${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `$${(n / 1e3).toFixed(1)}K` : `$${n.toFixed(0)}`);
+/** 24 h buys / sells / volume for rows near the screen: collected for 80 ms, then one call for up to 30 tokens. */
+type Stat = { buys: number; sells: number; volume: number | null; change24h: number | null; liquidity: number | null };
+const statWait = new Map<string, ((s: Stat | null) => void)[]>();
+let statTimer: ReturnType<typeof setTimeout> | null = null;
+async function flushStats() {
+  statTimer = null;
+  const batch = [...statWait.entries()].slice(0, 30);
+  for (const [k] of batch) statWait.delete(k);
+  if (statWait.size) statTimer = setTimeout(flushStats, 0); // more than 30 waiting: next call right after
+  let data: Record<string, Stat | null> = {};
+  try { data = ((await (await fetch(`/api/quarn/rowstats?tokens=${batch.map(([k]) => k).join(',')}`)).json()) as { data?: Record<string, Stat | null> }).data ?? {}; } catch { /* rows keep their dashes */ }
+  for (const [k, fns] of batch) for (const fn of fns) fn(data[k] ?? null);
+}
+function rowStat(token: string): Promise<Stat | null> {
+  return new Promise((resolve) => {
+    const a = token.toLowerCase();
+    statWait.set(a, [...(statWait.get(a) ?? []), resolve]);
+    statTimer ??= setTimeout(flushStats, 80);
+  });
+}
+const num = (n: number) => (n >= 1e3 ? `${(n / 1e3).toFixed(n >= 1e4 ? 0 : 1)}K` : String(n));
+
 const grad = (a: string) => { let h = 0; for (const c of a) h = (h * 31 + c.charCodeAt(0)) >>> 0; const x = h % 360; return `linear-gradient(135deg, hsl(${x} 70% 55%), hsl(${(x + 60) % 360} 75% 40%))`; };
 
 /** One launch, BasedBot-style but quiet: logo with a launchpad badge, socials, age, cap and holders. */
@@ -74,6 +96,15 @@ export default function LaunchRow({ r, onPick, onFacts, noFacts }: { r: Row; onP
     get(0);
     return () => { live = false; };
   }, [r.token, r.bornAt, r.creator, near]);
+  const [stat, setStat] = useState<Stat | null>(null);
+  useEffect(() => {
+    if (noFacts || !near) return;
+    let live = true;
+    const get = () => rowStat(r.token).then((s) => { if (live && s) setStat(s); });
+    void get();
+    const id = setInterval(() => { if (document.visibilityState !== 'hidden') void get(); }, 45_000);
+    return () => { live = false; clearInterval(id); };
+  }, [r.token, near, noFacts]);
   const stop = (e: React.MouseEvent) => e.stopPropagation();
   const [copied, setCopied] = useState(false);
   const copyCa = (e: React.MouseEvent) => {
@@ -119,14 +150,23 @@ export default function LaunchRow({ r, onPick, onFacts, noFacts }: { r: Row; onP
         )}
       </span>
       <span className="lr-side">
-        <span className="lr-num">{r.mcap != null ? <><small>MC</small> {usd(r.mcap)}</> : <><small>Liq</small> {usd(r.liq)}</>}</span>
-        {r.holders != null && <span className="lr-sub">{r.holders} holders</span>}
+        <span className="lr-num">
+          <span className="lr-v" title="Volume, last 24 h"><small>V</small> {usd(stat?.volume ?? r.vol ?? null)}</span>
+          {r.mcap != null ? <span title="Market cap"><small>MC</small> {usd(r.mcap)}</span> : <span title="Liquidity"><small>Liq</small> {usd(r.liq)}</span>}
+        </span>
+        {stat && stat.buys + stat.sells > 0 && (
+          <span className="lr-tx" title={`${stat.buys} buys · ${stat.sells} sells in 24 h`}>
+            <small>TX</small> {num(stat.buys + stat.sells)}
+            <i className="lr-bs" aria-hidden><b style={{ width: `${(stat.buys / (stat.buys + stat.sells)) * 100}%` }} /></i>
+          </span>
+        )}
         {r.stage === 'migrated' ? <span className="lr-mig">Migrated</span>
           : r.progress != null ? <span className={`lr-prog ${r.stage ?? ''}`} title={r.curve === false ? `${r.progress.toFixed(0)}% of the way to a $40K market cap (counts as migrated)` : `${r.progress.toFixed(0)}% of the bonding curve filled`}><i style={{ width: `${Math.min(100, r.progress)}%` }} /><span>{r.progress.toFixed(0)}%</span></span>
           : <Plus className="lr-plus" aria-hidden />}
       </span>
       {!noFacts && <span className="lr-facts">
           {facts ? <>
+            <span title="Holders"><Users aria-hidden />{num(facts.holders || r.holders || 0)}</span>
             <span className={facts.top10 != null && facts.top10 >= 30 ? 'warn' : ''} title="Top 10 holders' share (pools and contracts excluded)"><Crown aria-hidden />{p(facts.top10)}</span>
             <span className={facts.dev != null && facts.dev >= 5 ? 'warn' : ''} title="Creator still holds"><ChefHat aria-hidden />{p(facts.dev)}</span>
             <span className={facts.snipers != null && facts.snipers >= 5 ? 'warn' : ''} title={`${facts.snipersCount} first-block buyers still hold`}><Crosshair aria-hidden />{p(facts.snipers)}</span>
