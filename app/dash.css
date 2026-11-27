@@ -657,3 +657,12 @@ body.db-resizing-y, body.db-resizing-y * { cursor: row-resize !important; user-s
 .lr > .lr-facts { grid-column: 2 / -1; margin-top: 0; }
 .db-ltabs { display: flex; }
 .db-ltabs button { flex: 1 1 auto; }
+
+/* thin, quiet scrollbars across the dashboard and the landing demo */
+.cm.db, .cm.db * { scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.14) transparent; }
+.cm.db ::-webkit-scrollbar { width: 6px; height: 6px; }
+.cm.db ::-webkit-scrollbar-track { background: transparent; }
+.cm.db ::-webkit-scrollbar-thumb { background: rgba(255,255,255,.14); border-radius: 999px; }
+.cm.db ::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,.26); }
+.cm.db ::-webkit-scrollbar-button { display: none; height: 0; width: 0; }
+.cm.db.cm-demo .cm-side { overflow: hidden; }
