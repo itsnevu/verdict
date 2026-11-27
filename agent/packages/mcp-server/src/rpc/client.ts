@@ -101,6 +101,8 @@ export interface RpcLayerOptions {
    * keep each window a single request.
    */
   logsPerProvider?: number;
+  /** split eth_getLogs windows fetched at once for one query (default 8) */
+  logWindows?: number;
 }
 
 /** Point reads that are safe to send inside a JSON-RPC batch. */
@@ -221,6 +223,7 @@ export class RpcLayer {
       batchWaitMs: opts.batchWaitMs ?? 4,
       batchMax: opts.batchMax ?? 40,
       logsPerProvider: opts.logsPerProvider ?? 16,
+      logWindows: opts.logWindows ?? 8,
     };
     this.global = new Semaphore(this.o.globalLimit);
     this.cache = new Lru(this.o.cacheSize, this.o.now);
@@ -390,36 +393,59 @@ export class RpcLayer {
     const from = filter.fromBlock, to = filter.toBlock;
     if (!isNumTag(from) || !isNumTag(to)) return (await this.cached('eth_getLogs', params)) as unknown[];
     const start = BigInt(from as string), end = BigInt(to as string);
-    const out: unknown[] = [];
     const shape = JSON.stringify([filter.address ?? null, filter.topics ?? null]);
     // try the range as asked first (sparse queries such as a token's first mint span millions of blocks in one call);
-    // only a node limit makes it split: 5 000, then 500, then halving
-    let size = this.logSize.get(shape) ?? end - start + 1n;
-    for (let b = start; b <= end;) {
-      const e = b + size - 1n > end ? end : b + size - 1n;
+    // only a node limit makes it split: 5 000, then 500, then halving. Split windows are fetched a few at a time
+    // (a busy token's 400k-block window is ~80 windows: one by one that was 15-30 s)
+    const size = this.logSize.get(shape) ?? end - start + 1n;
+    let busy = false, overflowed = false;
+    const one = async (b: bigint, e: bigint): Promise<unknown[]> => {
       try {
         const logs = (await this.cached('eth_getLogs', [{ ...filter, fromBlock: hex(b), toBlock: hex(e) }])) as unknown[];
-        out.push(...logs);
-        b = e + 1n;
-        const ceiling = this.logCeiling.get(shape);
-        const cap = ceiling !== undefined && ceiling / 2n < this.o.maxLogChunk ? (ceiling / 2n > 0n ? ceiling / 2n : 1n) : this.o.maxLogChunk;
-        if (logs.length < 1_000 && size < cap) size = size * 2n > cap ? cap : size * 2n;
-        this.logSize.set(shape, size);
+        if (logs.length >= 1_000) busy = true;
+        return logs;
       } catch (err) {
         if (!(err instanceof RpcError) || err.code !== 'RANGE_TOO_LARGE') throw err;
         const span = e - b + 1n;
         if (span <= 1n) throw err;
+        overflowed = true;
         const prev = this.logCeiling.get(shape);
         if (prev === undefined || span < prev) this.logCeiling.set(shape, span);
-        // on a limit drop straight to 500 (minLogChunk); only a range that still overflows at 500 is halved further
-        size = span > this.o.logChunk ? this.o.logChunk : span > this.o.minLogChunk ? this.o.minLogChunk : span / 2n;
-        if (size < 1n) size = 1n;
-        this.logSize.set(shape, size);
+        // on a limit drop straight to 5 000 / 500; only a range that still overflows at 500 is halved further
+        let next = span > this.o.logChunk ? this.o.logChunk : span > this.o.minLogChunk ? this.o.minLogChunk : span / 2n;
+        if (next < 1n) next = 1n;
+        const learned = this.logSize.get(shape);
+        if (learned === undefined || next < learned) this.logSize.set(shape, next);
+        return (await this.parallel(windows(b, e, next).map(([x, y]) => () => one(x, y)))).flat();
       }
+    };
+    const out = (await this.parallel(windows(start, end, size).map(([x, y]) => () => one(x, y)))).flat();
+    // grow the learned window again only after a request that fit and stayed small, never past half the smallest span that overflowed
+    const learned = this.logSize.get(shape);
+    if (learned !== undefined && !busy && !overflowed) {
+      const ceiling = this.logCeiling.get(shape);
+      const cap = ceiling !== undefined && ceiling / 2n < this.o.maxLogChunk ? (ceiling / 2n > 0n ? ceiling / 2n : 1n) : this.o.maxLogChunk;
+      if (learned < cap) this.logSize.set(shape, learned * 2n > cap ? cap : learned * 2n);
     }
     return out;
   }
+
+  /** Run jobs with at most `logWindows` in flight, results in job order. */
+  private async parallel<T>(jobs: (() => Promise<T>)[]): Promise<T[]> {
+    const out: T[] = new Array(jobs.length);
+    let next = 0;
+    const worker = async () => { while (next < jobs.length) { const i = next++; out[i] = await jobs[i]!(); } };
+    await Promise.all(Array.from({ length: Math.min(this.o.logWindows, jobs.length) }, worker));
+    return out;
+  }
 }
+
+/** [from, to] windows of `size` blocks covering start..end. */
+const windows = (start: bigint, end: bigint, size: bigint): [bigint, bigint][] => {
+  const w: [bigint, bigint][] = [];
+  for (let b = start; b <= end; b += size) w.push([b, b + size - 1n > end ? end : b + size - 1n]);
+  return w;
+};
 
 const hex = (n: bigint) => `0x${n.toString(16)}`;
 
