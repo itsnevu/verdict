@@ -1,6 +1,6 @@
 export type Upstream = { url: string; score: number; cooldownUntil: number; verified: boolean }
 
-// string, bukan number — eth_chainId mengembalikan "0x1863d"
+// a string, not a number: eth_chainId returns "0x1863d"
 export const CHAIN_ID = '0x1863d'
 
 const g = globalThis as any

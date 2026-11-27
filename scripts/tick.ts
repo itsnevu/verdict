@@ -58,7 +58,7 @@ async function tick() {
       }
     }
   } catch {
-    // dicoba lagi di tick berikutnya
+    // retried on the next tick
   } finally {
     g.__tick.running = false
   }

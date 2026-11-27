@@ -117,7 +117,7 @@ Every response carries `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimi
 ```json
 {
   "data": { "score": 48, "label": "DECAYING", "confidence": 1, "flags": ["PUMP_EXHAUSTED", "MC_COLLAPSED"], "breakdown": [ … ] },
-  "brief": "ZOLVA skor 48 (DECAYING, confidence 1). Volume 6 jam 3.1× market cap tapi laju turun 71% dibanding 24 jam, pola pump yang kehabisan pembeli. Likuiditas 14% MC. 2 flag: PUMP_EXHAUSTED, MC_COLLAPSED.",
+  "brief": "ZOLVA scores 48 (DECAYING, confidence 1). 6h volume is 3.1× market cap but the pace fell 71% against 24h, a pump running out of buyers. Liquidity 14% of MC. 2 flags: PUMP_EXHAUSTED, MC_COLLAPSED.",
   "_meta": { "engineVersion": "1.0.0", "fetchedAt": "…", "sources": [ … ], "confidence": 1, "costUnits": 1, "degraded": false, "agentId": "my-agent" },
   "nextActions": [ { "tool": "quarn_explain_score", "reason": "see which signal drove the score", "args": { "address": "0x…" } } ]
 }
@@ -160,16 +160,17 @@ python scripts/make-fixtures.py   # regenerate test/fixtures (synthetic: true)
 
 Switch an adapter off with `DISABLE_SOURCES=dexscreener` (or `rpc`, `basedbot`): scans still return, with `_meta.degraded: true` and lower confidence.
 
-## Asumsi
+## Assumptions
 
-- **Chain.** Target produk adalah Elysium mainnet (chain id 99901, live sejak 2026-07-01); DexScreener `chainId=elysium`, RPC publik yang melayani `eth_getLogs` (globalstake, thirdweb, pocket, tatum).
-- **BasedBot tidak punya skema publik.** Adapter dibangun dari env (`BASEDBOT_BASE_URL` + template path), parser menerima beberapa nama field umum, dan hasilnya selalu `complete:false` sampai `BASEDBOT_SCHEMA_VERIFIED=1`. Tidak ada skema yang dikarang.
-- **Holder dari RPC biasa bersifat perkiraan.** Block Elysium ~0.1 detik, jadi jendela default 400.000 block ≈ 11 jam riwayat Transfer. Holder yang lama diam tidak terlihat; holder berupa kontrak (pool, PoolManager v4, router) dikecualikan dari top-10. Node JSON-RPC tidak punya method holder, jadi holder direkonstruksi dari log `Transfer` pada `RPC_LOG_RANGE` blok terakhir lalu dicek ulang dengan `balanceOf`. Hasilnya ditandai `approximate` dan confidence −0.3 (bagian 20). `holder_growth_24h` tidak tersedia dari RPC.
-- **Unique wallets.** API publik DexScreener tidak menyediakan jumlah wallet unik, jadi `unique_ratio` tidak tersedia kecuali ada sumber lain.
-- **Honeypot dan funding source** butuh simulasi jual dan trace transaksi (indexer / `debug_trace`); RPC biasa tidak bisa, jadi keduanya `complete:false` dan override honeypot/bundle hanya aktif bila sumber lain menyediakannya.
-- **Pool/LP/burn** yang dikecualikan dari `top10_share`: alamat pair dari DexScreener, alamat nol, `0x…dEaD`, dan kontrak token itu sendiri.
-- **Kuota** default 500 unit per agent per hari UTC; agent tanpa `X-Agent-Id` dihitung per IP.
-- **Brief** berbahasa Indonesia mengikuti contoh di spesifikasi; klausa disambung koma, bukan em dash.
-- **Fixture** di `test/fixtures/` sintetis (`synthetic: true`), dibuat oleh `scripts/make-fixtures.py`.
+- **Chain.** The product targets Elysium mainnet (chain id 99901, live since 2026-07-01); DexScreener `chainId=elysium`, and public RPCs that serve `eth_getLogs` (globalstake, thirdweb, pocket, tatum).
+- **BasedBot has no public schema.** The adapter is built from env (`BASEDBOT_BASE_URL` + a path template), the parser accepts a few common field names, and the result is always `complete:false` until `BASEDBOT_SCHEMA_VERIFIED=1`. No schema is invented.
+- **Holders from a plain RPC are approximate.** Elysium blocks are ~0.1 s, so the default 400,000-block window covers about 11 hours of Transfer history. Holders who have been quiet longer are not seen; contract holders (pools, the v4 PoolManager, routers) are excluded from the top 10. JSON-RPC nodes have no holder method, so holders are rebuilt from `Transfer` logs over the last `RPC_LOG_RANGE` blocks and re-checked with `balanceOf`. The result is marked `approximate` with confidence −0.3 (section 20). `holder_growth_24h` is not available from an RPC.
+- **Wallet holdings and approvals** are read over the wallet's whole history in one `eth_getLogs` from `earliest`; only a wallet over the node's 10,000-log cap falls back to the recent window, and the result says `complete: false`.
+- **Unique wallets.** DexScreener's public API has no unique-wallet count, so `unique_ratio` is unavailable unless another source provides it.
+- **Honeypot and funding source** need a simulated sell and transaction traces (an indexer / `debug_trace`); a plain RPC cannot do either, so both are `complete:false`, and the honeypot/bundle overrides only apply when another source provides them.
+- **Pool/LP/burn addresses** excluded from `top10_share`: the pair address from DexScreener, the zero address, `0x…dEaD`, and the token contract itself.
+- **Quota** defaults to 500 units per agent per UTC day; agents without `X-Agent-Id` are counted per IP.
+- **Briefs** are English, built from templates in `packages/core/src/score/brief.ts`: numbers and direction, at most 60 words, clauses joined by commas, never em dashes.
+- **Fixtures** in `test/fixtures/` are synthetic (`synthetic: true`), generated by `scripts/make-fixtures.py`.
 
-Keputusan lain beserta cara membaliknya ada di [DECISIONS.md](DECISIONS.md).
+Other decisions, and how to reverse them, are in [DECISIONS.md](DECISIONS.md).

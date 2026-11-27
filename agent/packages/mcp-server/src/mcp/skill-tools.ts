@@ -7,7 +7,7 @@ import { checkPolicy, parsePolicy } from '../skills/policy.js';
 import { trackRecord } from '../skills/report.js';
 import { decodeTx, simulateTx } from '../skills/tx.js';
 import { bundleScan, holderMap, tokenTax } from '../skills/holders.js';
-import { prepareRevokes, walletApprovals, walletHoldings } from '../skills/wallet.js';
+import { prepareRevokes, walletApprovals, scanApprovals, walletHoldings } from '../skills/wallet.js';
 import { BRIDGE_URL, bridgeSides, deployerHistory, dexPairs, findDeployer, labelAddress, lpStatus, traceFunding, uniswapLink, walletMoves, walletPnl, washCheck, KNOWN_LABELS } from '../skills/deep.js';
 import { checkPolicy as checkPol, parsePolicy as parsePol } from '../skills/policy.js';
 import type { CallCtx } from './tools.js';
@@ -61,13 +61,13 @@ export const SKILL_DEFS = [
   }),
   def({
     name: 'quarn_wallet_holdings',
-    description: 'List the tokens a wallet received recently and still holds, with balances. Window-limited (recent blocks only), so very old holdings can be missing; the result says how far back it looked. Cost: 1 unit.',
+    description: 'List the tokens a wallet holds now, with balances: every token it ever received, checked for a current balance. A very busy wallet (over the node\'s log cap) is read from recent blocks only, and the result says so (complete: false). Cost: 1 unit.',
     input: z.object({ wallet: addr, chain }),
     cost: () => TOOLS.quarn_wallet_holdings.cost,
     async run(a, _c, svc) {
       const { info, c } = client(svc, a.chain);
       const r = await walletHoldings(c, asHex(a.wallet), { range: svc.walletRange });
-      return { data: { chain: info.key, wallet: a.wallet.toLowerCase(), ...r }, brief: `${r.holdings.length} token(s) held from transfers in the last ${r.scannedBlocks} blocks on ${info.name}.`, nextActions: checkActions(r.holdings.length ? [{ tool: 'quarn_wallet_score', reason: 'judge every token in this wallet', args: { wallet: a.wallet } }] : []), _meta: noMeta };
+      return { data: { chain: info.key, wallet: a.wallet.toLowerCase(), ...r }, brief: `${r.holdings.length} token(s) held on ${info.name}${r.complete ? ', from every token the wallet ever received' : `, from tokens received since block ${r.fromBlock}`}.`, nextActions: checkActions(r.holdings.length ? [{ tool: 'quarn_wallet_score', reason: 'judge every token in this wallet', args: { wallet: a.wallet } }] : []), _meta: noMeta };
     },
   }),
   def({
@@ -91,14 +91,16 @@ export const SKILL_DEFS = [
   }),
   def({
     name: 'quarn_wallet_approvals',
-    description: 'Find live token approvals a wallet has granted (recent window) and rate each spender: unlimited amount, plain wallet instead of contract, unknown router. Use before asking the user to revoke. Cost: 1 unit.',
+    description: 'Find live token approvals a wallet has granted over its whole history (recent blocks only for a very busy wallet, marked complete: false) and rate each spender: unlimited amount, plain wallet instead of contract, unknown router. Use before asking the user to revoke. Cost: 1 unit.',
     input: z.object({ wallet: addr, chain }),
     cost: () => TOOLS.quarn_wallet_approvals.cost,
     async run(a, _c, svc) {
       const { info, c } = client(svc, a.chain);
-      const rows = await walletApprovals(c, asHex(a.wallet), { range: svc.walletRange });
+      const s = await scanApprovals(c, asHex(a.wallet), { range: svc.walletRange });
+      const rows = s.rows;
       const high = rows.filter((r) => r.risk === 'high').length;
-      return { data: { chain: info.key, wallet: a.wallet.toLowerCase(), approvals: rows, approximate: true }, brief: `${rows.length} live approval(s), ${high} high risk.`, nextActions: checkActions(rows.length ? [{ tool: 'quarn_prepare_revoke', reason: 'prepare revokes for the risky ones', args: { wallet: a.wallet, all: true } }] : []), _meta: noMeta };
+      return { data: { chain: info.key, wallet: a.wallet.toLowerCase(), approvals: rows, complete: s.complete, fromBlock: s.fromBlock, pairsChecked: s.pairsChecked, approximate: !s.complete },
+        brief: `${rows.length} live approval(s), ${high} high risk${s.complete ? ', whole history checked' : `, from block ${s.fromBlock} (the wallet has too many approvals to read all at once)`}.`, nextActions: checkActions(rows.length ? [{ tool: 'quarn_prepare_revoke', reason: 'prepare revokes for the risky ones', args: { wallet: a.wallet, all: true } }] : []), _meta: noMeta };
     },
   }),
   def({

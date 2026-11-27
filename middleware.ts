@@ -46,7 +46,7 @@ export async function middleware(req: NextRequest) {
 
   if (pathname.startsWith('/api/quarn/') && !PUBLIC.some((r) => r.test(pathname))) {
     if (!(await hasSession(req))) {
-      return NextResponse.json({ ok: false, error: 'login dulu' }, { status: 401 })
+      return NextResponse.json({ ok: false, error: 'sign in first' }, { status: 401 })
     }
   }
 

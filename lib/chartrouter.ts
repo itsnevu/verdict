@@ -120,7 +120,7 @@ const MAX_TRIES = 2
 
 export async function getCandles(chainKey: string, pool: string, tf: string, limit: number): Promise<Result> {
   const slugs = slugsOf(chainKey)
-  if (!slugs) return { candles: [], source: 'none', degraded: true, skipped: ['chain tidak dikenal'] }
+  if (!slugs) return { candles: [], source: 'none', degraded: true, skipped: ['unknown chain'] }
 
   const own = fromDb(chainKey, pool, tf, limit)
   const target = Math.ceil(limit * 0.9)
@@ -133,8 +133,8 @@ export async function getCandles(chainKey: string, pool: string, tf: string, lim
 
   for (const a of chain) {
     const slug = (slugs as Record<string, string | undefined>)[a.name]
-    if (!slug) { skipped.push(`${a.name}: chain tidak didukung`); continue }
-    if (!a.on()) { skipped.push(`${a.name}: env mati`); continue }
+    if (!slug) { skipped.push(`${a.name}: chain not supported`); continue }
+    if (!a.on()) { skipped.push(`${a.name}: disabled in env`); continue }
     if (out.length >= target || tries >= MAX_TRIES) break
     if (!allow(a.name, a.budget)) { skipped.push(`${a.name}: budget/cooldown`); continue }
 

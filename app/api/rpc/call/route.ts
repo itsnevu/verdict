@@ -7,6 +7,6 @@ export async function POST(req: Request) {
   try {
     return Response.json({ ok: true, result: await ethCall(to, data, 'user') })
   } catch {
-    return Response.json({ ok: false, error: 'rate-limiting, coba lagi sebentar' }, { status: 503 })
+    return Response.json({ ok: false, error: 'rate-limited, try again in a moment' }, { status: 503 })
   }
 }

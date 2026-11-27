@@ -172,7 +172,7 @@ export function buildApp(svc: QuarnService, o: { trustProxyHops?: number; accoun
     const lb = await leaderboard(svc.store, svc.nowIso(), { minCalls: svc.leaderboardMinCalls });
     return reply.send({
       data: lb,
-      brief: lb.active ? `${lb.agents.length} agent memenuhi syarat (min 20 scan). Teratas ${lb.agents[0]?.agentId ?? '-'} hit rate ${lb.agents[0]?.hitRate ?? '-'}.` : `Leaderboard aktif setelah ${lb.activatesAt} panggilan nyata; saat ini ${lb.totalCalls}.`,
+      brief: lb.active ? `${lb.agents.length} agent(s) qualify (min 20 scans). Top: ${lb.agents[0]?.agentId ?? '-'}, hit rate ${lb.agents[0]?.hitRate ?? '-'}.` : `The leaderboard opens after ${lb.activatesAt} real calls; ${lb.totalCalls} so far.`,
       _meta: meta({ costUnits: 0, agentId: ctxOf(req).agentId }),
       nextActions: checkActions([{ tool: 'quarn_list_runners', reason: 'see the tokens agents are judging', args: { limit: 10 } }]),
     });

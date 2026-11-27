@@ -10,16 +10,20 @@ import { internalHost, privateIp } from '@/lib/netguard'
  * server fetches each one once, shrinks it to a 96px PNG and keeps it in memory; browsers then get it from us.
  */
 const HOSTS = [
-  'gateway.pinata.cloud', 'ipfs.io', 'cloudflare-ipfs.com', 'api.montramarkets.xyz', 'montramarkets.xyz',
+  'gateway.pinata.cloud', 'ipfs.io', 'ipfs.filebase.io', 'api.montramarkets.xyz', 'montramarkets.xyz',
+  'ascendlaunch.xyz', 'www.volta.family', 'boxa.club', 'stokx.b-cdn.net',
   'cdn.dexscreener.com', 'dd.dexscreener.com', 'coin-images.coingecko.com', 'assets.coingecko.com', 'assets.geckoterminal.com',
 ]
 const g = globalThis as unknown as { __img?: Map<string, { at: number; buf: Buffer | null }> }
 const cache = (g.__img ??= new Map())
 
-/** IPFS CIDs are tried on a second gateway when the first is slow. */
+/**
+ * IPFS CIDs are raced on other gateways too. ipfs.io, dweb.link and w3s.link now answer servers with 429
+ * ("service worker gateway only"), so filebase (fast) and pinata (slow but complete) carry the load.
+ */
 function candidates(u: URL): string[] {
   const m = u.pathname.match(/\/ipfs\/(.+)$/)
-  return m ? [u.toString(), ...['ipfs.io', 'dweb.link', 'w3s.link'].map((h) => `https://${h}/ipfs/${m[1]}`).filter((x) => x !== u.toString())] : [u.toString()]
+  return m ? [u.toString(), ...['ipfs.filebase.io', 'gateway.pinata.cloud', 'ipfs.io'].map((h) => `https://${h}/ipfs/${m[1]}`).filter((x) => x !== u.toString())] : [u.toString()]
 }
 
 async function publicHost(host: string) {
@@ -92,8 +96,8 @@ export async function GET(req: Request) {
   // a found logo stays a day, a miss is retried after 10 minutes
   if (!hit || Date.now() - hit.at > (hit.buf ? 86_400_000 : 120_000)) {
     const got = await load(u)
-    if (got.status === 413) return Response.json({ ok: false, error: 'terlalu besar' }, { status: 413 })
-    if (got.status === 400) return Response.json({ ok: false, error: 'redirect ditolak' }, { status: 400 })
+    if (got.status === 413) return Response.json({ ok: false, error: 'image too large' }, { status: 413 })
+    if (got.status === 400) return Response.json({ ok: false, error: 'redirects are not followed' }, { status: 400 })
     hit = { at: Date.now(), buf: got.buf }
     cache.set(key, hit)
     if (cache.size > 2000) cache.delete(cache.keys().next().value!)

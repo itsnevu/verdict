@@ -27,7 +27,7 @@ type Candle = { t: number; o: number; h: number; l: number; c: number; v: number
 type Trade = { ts: number; tx: string; wallet: string; kind: 'buy' | 'sell'; usd: number; amount: number; quoteAmount: number; price: number };
 type Demo = { pool: string; quote: string; block: number | null; candles: Candle[]; trades: Trade[] };
 type Rating = { score: number | null; label: string | null; confidence: number; flags: string[]; breakdown: { signal: string; raw: number | null; score: number | null; status: string }[] };
-type Launch = { address: string; name: string; symbol: string; image: string | null; stage: string; progress: number; marketCapUsd: number | null; holders: number | null; launchedAt: number | null; taxPct: number | null; pad: Pad | null; website: string | null; x: string | null; telegram: string | null };
+type Launch = { address: string; name: string; symbol: string; image: string | null; stage: string; progress: number | null; marketCapUsd: number | null; holders: number | null; launchedAt: number | null; taxPct: number | null; pad: Pad | null; website: string | null; x: string | null; telegram: string | null; curve?: boolean; know?: { key: string; label: string; tip: string; warn?: boolean }[] };
 type Price = { symbol: string; price: number; change24h: number | null; image: string | null };
 
 const num = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(2)}B` : n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}K` : n >= 1 ? n.toFixed(2) : n.toPrecision(3));
@@ -118,6 +118,14 @@ export default function DashDemo({ view: viewProp, onView }: { view: View; onVie
   const chg = last && first ? ((last.c - first.o) / first.o) * 100 : 0;
   const montra: Pad = { name: 'Montra', short: 'M', color: '#E8E2D0', icon: '/api/quarn/img?u=https%3A%2F%2Fmontramarkets.xyz%2Ficon.svg' };
   const rows = (launches?.[ltab] ?? []).slice(0, 6);
+  // one chip per launchpad in the live feed, busiest first
+  const padCount = (() => {
+    const m = new Map<string, [string, Pad, number]>();
+    for (const l of [...(launches?.new ?? []), ...(launches?.stretch ?? []), ...(launches?.migrated ?? [])]) {
+      const p = l.pad ?? montra; const x = m.get(p.name); m.set(p.name, [p.name, p, (x?.[2] ?? 0) + 1]);
+    }
+    return [...m.values()].sort((a, b) => b[2] - a[2]);
+  })();
   const ok = rating?.breakdown.filter((b) => b.status === 'ok') ?? [];
   const exampleScore = useMemo(() => Array.from({ length: 48 }, (_, i) => 55 + Math.round(Math.sin(i / 5) * 6 + Math.cos(i / 3) * 3)), []);
 
@@ -292,9 +300,14 @@ export default function DashDemo({ view: viewProp, onView }: { view: View; onVie
       <aside className="cm-right db-scroll" aria-label="Market and launches">
         <TokenPanel m={market} sym="KNTQ" />
         <div className="cm-box">
-          <div className="cm-box-h"><span><span className="db-live"><i /></span> Launches on {brand.chain}</span><span className="db-hint">live · Montra</span></div>
+          <div className="cm-box-h"><span><span className="db-live"><i /></span> Launches on {brand.chain}</span><span className="db-hint">live · {padCount.length ? `${padCount.length} launchpads` : 'all launchpads'}</span></div>
           <div className="db-lfbar"><span className="dd-chip">Filters</span><span className="dd-chip db-paidchip">DEX Paid</span></div>
-          <div className="db-padbar"><span className="dd-pad on">All launchpads</span><span className="dd-pad"><i style={{ background: '#E8E2D0' }}>M</i>Montra<small>{launches ? launches.new.length + launches.stretch.length + launches.migrated.length : ''}</small></span></div>
+          <div className="db-padbar">
+            <span className="dd-pad on">All launchpads</span>
+            {padCount.map(([n, p, c]) => (
+              <span key={n} className="dd-pad">{p.icon ? <img src={p.icon} alt="" width={12} height={12} /> : <i style={{ background: p.color }}>{p.short}</i>}{n}<small>{c}</small></span>
+            ))}
+          </div>
           <div className="db-ltabs" role="tablist">
             {([['new', 'New'], ['stretch', 'Stretch'], ['migrated', 'Migrated']] as const).map(([k, l]) => (
               <button key={k} type="button" role="tab" data-demo={`lt-${k}`} aria-selected={ltab === k} className={ltab === k ? 'on' : ''} onClick={user(() => setLtab(k))}>{l}<span>{launches?.[k].length ?? ''}</span></button>
@@ -303,7 +316,7 @@ export default function DashDemo({ view: viewProp, onView }: { view: View; onVie
           {!launches ? <p className="db-empty">Loading…</p> : !rows.length ? <p className="db-empty">{ltab === 'stretch' ? 'No launch is close to graduating right now.' : 'Nothing here yet.'}</p> : (
             <ul className="lr-list">
               {rows.map((l) => (
-                <LaunchRow key={l.address} noFacts onPick={() => {}} r={{ token: l.address, symbol: l.symbol, name: l.name, image: l.image, pad: l.pad ?? montra, website: l.website, x: l.x, telegram: l.telegram, bornAt: l.launchedAt, mcap: l.marketCapUsd, holders: l.holders, stage: l.stage === 'graduated' ? 'migrated' : l.stage === 'graduating' ? 'stretch' : 'new', progress: l.progress, taxPct: l.taxPct }} />
+                <LaunchRow key={l.address} noFacts onPick={() => {}} r={{ token: l.address, symbol: l.symbol, name: l.name, image: l.image, pad: l.pad ?? montra, website: l.website, x: l.x, telegram: l.telegram, bornAt: l.launchedAt, mcap: l.marketCapUsd, holders: l.holders, stage: l.stage === 'graduated' ? 'migrated' : l.stage === 'graduating' ? 'stretch' : 'new', progress: l.progress, taxPct: l.taxPct, curve: l.curve !== false, know: l.know }} />
               ))}
             </ul>
           )}

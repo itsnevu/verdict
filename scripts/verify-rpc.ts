@@ -15,10 +15,10 @@ async function main() {
   const verified = before.upstreams.filter((u) => u.verified).map((u) => u.url)
   console.log(`upstream terverifikasi: ${verified.length}`, verified)
   if (!verified.length) {
-    console.log('GAGAL: tidak ada upstream yang lolos guard chain id — ukur ulang setelah guard beres')
+    console.log('FAILED: no upstream passed the chain id guard; measure again once the guard is fixed')
     process.exit(1)
   }
-  if (!CHART) console.log('catatan: CHART_PATH kosong, hanya /api/rpc/call yang ditembak')
+  if (!CHART) console.log('note: CHART_PATH is empty, only /api/rpc/call was hit')
 
   const start = Date.now()
   const tab = async () => {
@@ -42,12 +42,12 @@ async function main() {
   const cm = after.cacheMiss - before.cacheMiss
   const hit = ch / Math.max(1, ch + cm)
 
-  console.log(`total RPC: ${total} | per menit: ${perMin.toFixed(1)} | 429: ${r429} | cache hit: ${hit.toFixed(2)}`)
+  console.log(`total RPC: ${total} | per minute: ${perMin.toFixed(1)} | 429: ${r429} | cache hit: ${hit.toFixed(2)}`)
 
   let fail = false
-  if (perMin > 80) { console.log('GAGAL: di atas 80 req/menit'); fail = true }
-  if (r429 > 20) { console.log('GAGAL: 429 terlalu banyak'); fail = true }
-  if (hit < 0.5) { console.log('GAGAL: cache hit di bawah 0.5'); fail = true }
+  if (perMin > 80) { console.log('FAILED: above 80 requests per minute'); fail = true }
+  if (r429 > 20) { console.log('FAILED: too many 429s'); fail = true }
+  if (hit < 0.5) { console.log('FAILED: cache hit rate below 0.5'); fail = true }
   process.exit(fail ? 1 : 0)
 }
 

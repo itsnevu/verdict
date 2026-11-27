@@ -13,8 +13,8 @@ export async function GET(req: Request) {
   const tf = url.searchParams.get('tf') ?? '1m'
   const limit = Math.min(1000, Number(url.searchParams.get('limit') ?? 300))
 
-  if (!pool) return Response.json({ ok: false, error: 'pool wajib' }, { status: 400 })
-  if (!TFS[tf]) return Response.json({ ok: false, error: 'tf tidak dikenal' }, { status: 400 })
+  if (!pool) return Response.json({ ok: false, error: 'pool is required' }, { status: 400 })
+  if (!TFS[tf]) return Response.json({ ok: false, error: 'unknown timeframe' }, { status: 400 })
 
   const r = await getCandles(chainKey, pool, tf, limit)
   return Response.json({ ok: true, ...r, chain: chainKey, tf }, { headers: { 'cache-control': 'no-store' } })

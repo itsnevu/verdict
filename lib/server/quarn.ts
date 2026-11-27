@@ -39,8 +39,18 @@ export async function relay(r: Response) {
 
 /** One MCP tools/call on behalf of the dashboard. */
 export async function callTool(name: string, args: Record<string, unknown>) {
-  const r = await api('/mcp', { method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) }, false);
-  const j = (await r.json()) as { result?: { structuredContent?: unknown; content?: { text?: string }[] }; error?: { message: string } };
+  let r: Response;
+  try {
+    r = await api('/mcp', { method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) }, false);
+  } catch (e) {
+    // a timeout is not an outage: say which one it was
+    if ((e as Error).name === 'TimeoutError') return fail(504, 'TIMEOUT', 'the Quarn API took longer than 55 s to answer');
+    throw e;
+  }
+  const raw = await r.text();
+  let parsed: unknown;
+  try { parsed = JSON.parse(raw); } catch { return fail(502, 'API_BAD_ANSWER', `the Quarn API answered ${r.status} without a result`); }
+  const j = parsed as { result?: { structuredContent?: unknown; content?: { text?: string }[] }; error?: { message: string } };
   if (j.error) return fail(502, 'TOOL_FAILED', j.error.message);
   const busy = (m?: string) => (m && /429|rate|unexpected failure/i.test(m) ? fail(503, 'RPC_BUSY', 'The Elysium RPC is rate-limiting right now. Try again in a minute.') : null);
   const sc = j.result?.structuredContent as { error?: { code: string; message: string } } | undefined;

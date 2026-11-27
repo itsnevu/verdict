@@ -4,6 +4,10 @@ export type Pad = { name: string; short: string; color: string; icon: string | n
 
 const PADS: { match: RegExp; pad: Pad }[] = [
   { match: /^montra/, pad: { name: 'Montra', short: 'M', color: '#E8E2D0', icon: 'https://montramarkets.xyz/icon.svg' } },
+  { match: /^ascend/, pad: { name: 'Ascend', short: 'As', color: '#F2EFE6', icon: 'https://ascendlaunch.xyz/brand/favicon-32.png' } },
+  { match: /^volta/, pad: { name: 'Volta', short: 'V', color: '#7FE0C2', icon: 'https://www.volta.family/brand/medallion.webp' } },
+  { match: /^boxa/, pad: { name: 'Boxa', short: 'B', color: '#F5B33F', icon: 'https://boxa.club/favicon-32.png' } },
+  { match: /^eleos/, pad: { name: 'Eleos', short: 'E', color: '#C9B6FF', icon: null } },
   { match: /^kleos/, pad: { name: 'Kleos', short: 'K', color: '#C9A15B', icon: null } },
   { match: /^agora/, pad: { name: 'Agora', short: 'A', color: '#7FB2FF', icon: null } },
   { match: /^aero/, pad: { name: 'Aerodrome', short: 'Ae', color: '#3B82F6', icon: null } },
@@ -19,7 +23,17 @@ export function padOf(dexId: string | null | undefined): Pad | null {
   return hit ? hit.pad : { name: dexId.replace(/-elysium$/, ''), short: dexId[0]!.toUpperCase(), color: '#8A8FA0', icon: null }
 }
 
-export type Socials = { website: string | null; x: string | null; telegram: string | null }
+/**
+ * "Good to know" facts about a launch, only when the launchpad's own indexer states them (never guessed):
+ * creator sold (warn when the creator bought 10%+ at launch), community takeover, price support that has bought,
+ * and where the creator's fee share goes (buys back, pays holders).
+ */
+export type Know = { key: 'creator-sold' | 'cto' | 'price-support' | 'buys-back' | 'pays-holders'; label: string; tip: string; warn?: boolean }
+
+/** market cap at which a launch without a bonding curve counts as migrated (Ascend's own $40k line) */
+export const MIGRATE_USD = 40_000
+
+export type Socials ={ website: string | null; x: string | null; telegram: string | null }
 
 /** Website / X / Telegram for up to 30 Elysium tokens in one DexScreener call. */
 export async function socialsOf(tokens: string[]): Promise<Map<string, Socials & { image: string | null }>> {

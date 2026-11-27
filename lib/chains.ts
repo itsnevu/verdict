@@ -8,11 +8,11 @@ export type Slugs = {
   explorer?: string
 }
 
-// slug kosong = sumber itu dilewati untuk chain ini, bukan dimatikan global
+// an empty slug skips that source for this chain only; it is not switched off globally
 export const CHAINS: Record<ChainKey, Slugs> = {
   elysium: { gt: 'elysium', dexscreener: 'elysium', explorer: 'https://elysiumscan.com/api' },
   hyperevm: { gt: 'hyperevm', dexscreener: 'hyperevm' },
-  // contoh penambahan, isi slug setelah probe berhasil:
+  // example of adding a chain: fill in the slug once a probe succeeds
   // ethereum: { gt: 'eth', dexscreener: 'ethereum', dexpaprika: 'ethereum', goldrush: 'eth-mainnet' },
   // base: { gt: 'base', dexscreener: 'base', dexpaprika: 'base', goldrush: 'base-mainnet' },
 }

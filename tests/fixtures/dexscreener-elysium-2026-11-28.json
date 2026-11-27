@@ -1,0 +1,88 @@
+[
+ {
+  "baseToken": {
+   "address": "0xC5C9933c424C2bf7F8BD231F2BF9b3592893ee41",
+   "name": "Elyziuma",
+   "symbol": "Elyziuma"
+  },
+  "quoteToken": {
+   "address": "0xbA876237B0F021A6c6D852d6c26E107997cC5E81",
+   "name": "WHYPE",
+   "symbol": "WHYPE"
+  },
+  "priceUsd": "0.0002039",
+  "priceNative": "0.000003179",
+  "liquidity": {
+   "usd": 65936.32
+  },
+  "priceChange": {
+   "h24": 3008
+  },
+  "info": {
+   "imageUrl": "https://cdn.dexscreener.com/cms/images/eyC_MsrlPjj6ucIZ?width=800&height=800&quality=95&format=auto"
+  }
+ },
+ {
+  "baseToken": {
+   "address": "0x0f79931689Af199e7CF868ed1107bBA2C83c68f7",
+   "name": "Volta",
+   "symbol": "VOLTA"
+  },
+  "quoteToken": {
+   "address": "0x0000000000000000000000000000000000000000",
+   "name": "Hyperliquid",
+   "symbol": "HYPE"
+  },
+  "priceUsd": "0.0006128",
+  "priceNative": "0.000009552",
+  "liquidity": {
+   "usd": 76819.25
+  },
+  "priceChange": {
+   "h24": 38.71
+  },
+  "info": {
+   "imageUrl": "https://cdn.dexscreener.com/cms/images/Ji2BycFGeosIm22I?width=800&height=800&quality=95&format=auto"
+  }
+ },
+ {
+  "baseToken": {
+   "address": "0xe45a355d9e9cAd2aD85F2d03E3eE3102A036acF0",
+   "name": "Kinetiq Governance Token",
+   "symbol": "KNTQ"
+  },
+  "quoteToken": {
+   "address": "0xbA876237B0F021A6c6D852d6c26E107997cC5E81",
+   "name": "WHYPE",
+   "symbol": "WHYPE"
+  },
+  "priceUsd": "0.2000",
+  "priceNative": "0.003118",
+  "liquidity": {
+   "usd": 920125.91
+  },
+  "priceChange": {
+   "h24": 9.33
+  }
+ },
+ {
+  "baseToken": {
+   "address": "0xb47c4C8F73F009CC0C0d3f92B388d13E293F0B65",
+   "name": "USDC",
+   "symbol": "USDC"
+  },
+  "quoteToken": {
+   "address": "0xbA876237B0F021A6c6D852d6c26E107997cC5E81",
+   "name": "WHYPE",
+   "symbol": "WHYPE"
+  },
+  "priceUsd": "0.9988",
+  "priceNative": "0.01556",
+  "liquidity": {
+   "usd": 422759.88
+  },
+  "priceChange": {
+   "h24": 0.11
+  }
+ }
+]

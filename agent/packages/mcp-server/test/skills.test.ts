@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decodeFunctionData, erc20Abi, keccak256, toFunctionSelector } from 'viem';
+import { decodeFunctionData, encodeFunctionResult, erc20Abi, keccak256, toFunctionSelector, type Hex } from 'viem';
 import { buildApp } from '../src/http/app.js';
 import { runTool } from '../src/mcp/tools.js';
 import { seed } from '../src/seed.js';
@@ -10,7 +10,7 @@ import { formatAlert } from '../src/skills/notify.js';
 import { checkPolicy, parsePolicy } from '../src/skills/policy.js';
 import { badgeSvg, reportHtml, trackRecord } from '../src/skills/report.js';
 import { decodeTx, simulateTx } from '../src/skills/tx.js';
-import { prepareRevokes, rateApproval, walletApprovals, walletHoldings } from '../src/skills/wallet.js';
+import { prepareRevokes, rateApproval, scanApprovals, walletApprovals, walletHoldings } from '../src/skills/wallet.js';
 import { T, makeSvc } from './helpers.js';
 
 const W = '0x00000000000000000000000000000000000000aa';
@@ -20,22 +20,35 @@ const SPENDER_C = '0x00000000000000000000000000000000000000cc';
 const sel = (s: string) => toFunctionSelector(s).slice(2);
 const CODE = `0x6080${'63' + sel('mint(address,uint256)')}${'63' + sel('setBlacklist(address,bool)')}${'63' + sel('setFees(uint256,uint256)')}00`;
 
-/** One fake chain client that answers everything the skills ask. */
+/** What the fake chain's ERC-20s answer. */
+function answer(functionName: string, address: string, args?: readonly unknown[]): unknown {
+  if (functionName === 'owner') return '0x2222222222222222222222222222222222222222';
+  if (functionName === 'paused') return false;
+  if (functionName === 'symbol') return address === TOK ? 'RUSHR' : 'X';
+  if (functionName === 'name') return 'Rushr';
+  if (functionName === 'decimals') return 18;
+  if (functionName === 'totalSupply') return 10n ** 24n;
+  if (functionName === 'balanceOf') return 5n * 10n ** 18n;
+  if (functionName === 'allowance') return String(args?.[1]).toLowerCase() === SPENDER_EOA ? 2n ** 256n - 1n : 10n ** 18n;
+  throw new Error('no such function');
+}
+
+/** One fake chain client that answers everything the skills ask, Multicall3's aggregate3 included. */
 function fakeClient(over: Partial<ChainClient> = {}): ChainClient {
   return {
     getBlockNumber: async () => 1_000n,
     getCode: async ({ address }: { address: string }) => (address === TOK || address === SPENDER_C ? CODE : '0x'),
     getStorageAt: async () => '0x0000000000000000000000001111111111111111111111111111111111111111',
-    readContract: async ({ functionName, address, args }: { functionName: string; address: string; args?: string[] }) => {
-      if (functionName === 'owner') return '0x2222222222222222222222222222222222222222';
-      if (functionName === 'paused') return false;
-      if (functionName === 'symbol') return address === TOK ? 'RUSHR' : 'X';
-      if (functionName === 'name') return 'Rushr';
-      if (functionName === 'decimals') return 18;
-      if (functionName === 'totalSupply') return 10n ** 24n;
-      if (functionName === 'balanceOf') return 5n * 10n ** 18n;
-      if (functionName === 'allowance') return args?.[1] === SPENDER_EOA ? 2n ** 256n - 1n : 10n ** 18n;
-      throw new Error('no such function');
+    readContract: async ({ functionName, address, args }: { functionName: string; address: string; args?: unknown[] }) => {
+      if (functionName === 'aggregate3') {
+        return (args![0] as { target: string; callData: Hex }[]).map(({ target, callData }) => {
+          try {
+            const d = decodeFunctionData({ abi: erc20Abi, data: callData });
+            return { success: true, returnData: encodeFunctionResult({ abi: erc20Abi, functionName: d.functionName, result: answer(d.functionName, target, d.args) } as never) };
+          } catch { return { success: false, returnData: '0x' }; }
+        });
+      }
+      return answer(functionName, address, args);
     },
     getLogs: async ({ args }: { args?: Record<string, string> }) => {
       if (args?.to) return [{ address: TOK }, { address: TOK }];
@@ -81,10 +94,15 @@ describe('contract reader', () => {
 });
 
 describe('wallet', () => {
-  it('holdings come from recent transfers with live balances', async () => {
+  it('holdings come from every token ever received, with live balances', async () => {
     const h = await walletHoldings(fakeClient(), W, { range: 2_000n });
     expect(h.holdings).toEqual([{ token: TOK, symbol: 'RUSHR', decimals: 18, balance: (5n * 10n ** 18n).toString(), amount: 5 }]);
-    expect(h.approximate).toBe(true);
+    expect(h).toMatchObject({ complete: true, approximate: false, scannedBlocks: 'all' });
+    // a wallet over the node's log cap: recent window only, and it says so
+    const base = fakeClient();
+    const capped = await walletHoldings(fakeClient({ getLogs: (async (q: { fromBlock: unknown }) => { if (q.fromBlock === 'earliest') throw new Error('logs count limit exceeded'); return base.getLogs(q as never); }) as never }), W, { range: 400n });
+    expect(capped).toMatchObject({ complete: false, approximate: true, fromBlock: '600' });
+    expect(capped.holdings).toHaveLength(1);
   });
   it('rates approvals: unlimited to a plain wallet is high, a bounded one to a contract is lower', async () => {
     expect(rateApproval({ allowance: 2n ** 256n - 1n, spenderIsContract: false, spenderLabel: null }).risk).toBe('high');
@@ -92,6 +110,25 @@ describe('wallet', () => {
     expect(rateApproval({ allowance: 10n, spenderIsContract: true, spenderLabel: null }).risk).toBe('medium');
     const rows = await walletApprovals(fakeClient(), W, { range: 2_000n });
     expect(rows.map((r) => [r.spender, r.risk, r.unlimited])).toEqual([[SPENDER_EOA, 'high', true], [SPENDER_C, 'medium', false]]);
+  });
+  it('reads the whole approval history in one call, and says so', async () => {
+    const asked: unknown[] = [];
+    const base = fakeClient();
+    const s = await scanApprovals(fakeClient({ getLogs: (async (q: { fromBlock: unknown; toBlock: unknown }) => { asked.push([q.fromBlock, q.toBlock]); return base.getLogs(q as never); }) as never }), W, { range: 2_000n });
+    expect(asked).toEqual([['earliest', 'latest']]);
+    expect(s).toMatchObject({ complete: true, fromBlock: '0', pairsChecked: 2 });
+    expect(s.rows).toHaveLength(2);
+  });
+  it('falls back to the recent window when the node caps the logs (a bot wallet), marked incomplete', async () => {
+    const base = fakeClient();
+    const getLogs = (async (q: { fromBlock: unknown }) => { if (q.fromBlock === 'earliest') throw new Error('logs count limit exceeded (10000)'); return base.getLogs(q as never); }) as never;
+    const s = await scanApprovals(fakeClient({ getLogs }), W, { range: 400n });
+    expect(s).toMatchObject({ complete: false, fromBlock: '600' });
+    expect(s.rows).toHaveLength(2);
+  });
+  it('a failing RPC is an error, never "no approvals"', async () => {
+    const readContract = (async () => { throw new Error('429 Too Many Requests'); }) as never;
+    await expect(scanApprovals(fakeClient({ readContract }), W, { range: 2_000n })).rejects.toThrow(/429/);
   });
   it('prepares unsigned approve(spender, 0) and simulates each', async () => {
     const txs = await prepareRevokes(fakeClient({ call: async ({ to }: { to: string }) => { if (to === SPENDER_C) throw new Error('reverted'); return { data: '0x' }; } } as never), 99901, W, [{ token: TOK, spender: SPENDER_EOA }, { token: SPENDER_C, spender: SPENDER_EOA }]);

@@ -39,7 +39,7 @@ async function main() {
   }
   const unknown = [...decCache.entries()].filter(([, v]) => v === null).map(([k]) => k)
   console.log(`seed: ${rows.length} pool`)
-  if (unknown.length) console.log(`decimals tidak terbaca (dipakai 18): ${unknown.join(', ')}`)
+  if (unknown.length) console.log(`decimals unreadable (using 18): ${unknown.join(', ')}`)
 }
 
 main().catch((e) => { console.error(e); process.exit(1) })

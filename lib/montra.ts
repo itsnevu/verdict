@@ -1,3 +1,5 @@
+import type { Know } from './launchpads'
+
 /**
  * Token logos from Montra, the launchpad most new Elysium tokens come from. DexScreener and GeckoTerminal
  * often have no image for a fresh launch; Montra keeps the creator's image in each token page's data.
@@ -48,11 +50,15 @@ export const proxied = (u: string | null | undefined) => (u ? `/api/quarn/img?u=
 
 export type Stage = 'new' | 'graduating' | 'graduated'
 export type Launch = {
-  address: string; name: string; symbol: string; image: string | null; stage: Stage; progress: number
+  /** bonding-curve progress in %; null on launchpads without a curve (the coin trades in its pool from block one) */
+  address: string; name: string; symbol: string; image: string | null; stage: Stage; progress: number | null
   marketCapUsd: number | null; volume24hUsd: number | null; holders: number | null; launchedAt: number | null; graduatedAt: number | null
   /** fee the creator set on every buy and sell, in % (Montra's totalFeePips / 10 000) */
   taxPct: number | null
   creator: string | null
+  /** true for bonding-curve launchpads (Montra): progress is the curve, migrated means graduated */
+  curve?: boolean
+  know?: Know[]
 }
 
 const g2 = globalThis as unknown as { __launches?: { at: number; list: Launch[] } }
@@ -93,6 +99,7 @@ export function parseLaunches(page: string): Launch[] {
       launchedAt: num('launchedAt'), graduatedAt: m[3] === 'null' ? null : Number(m[3]),
       creator: str('creator'),
       taxPct: num('totalFeePips') === null ? null : Math.round(num('totalFeePips')! / 100) / 100,
+      curve: true,
     })
   }
   return [...out.values()]
