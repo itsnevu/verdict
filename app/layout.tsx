@@ -8,10 +8,10 @@ import './globals.css';
 const mono = IBM_Plex_Mono({ subsets: ['latin'], weight: ['400', '500'], variable: '--font-mono', display: 'swap' });
 
 export const metadata: Metadata = {
-  title: { default: 'Quarn · Onchain powers for your agent', template: '%s · Quarn' },
+  title: { default: 'Quarn | Onchain powers for your agent', template: '%s | Quarn' },
   description: 'Quarn plugs into Claude Code and Codex over MCP: read Elysium, judge tokens and wallets, prepare transactions. Every onchain action gets a rating before you approve it.',
   metadataBase: new URL('https://quarn.xyz'),
-  openGraph: { title: 'Quarn · Onchain powers for your agent', description: 'MCP for Claude Code and Codex. Every onchain action gets a rating before you approve it.', type: 'website' },
+  openGraph: { title: 'Quarn | Onchain powers for your agent', description: 'MCP for Claude Code and Codex. Every onchain action gets a rating before you approve it.', type: 'website' },
 };
 
 export const viewport: Viewport = {
