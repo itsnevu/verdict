@@ -161,6 +161,11 @@
 }
 @media (min-width: 820px) and (max-width: 1139px) { .cm.db .cm-right { grid-column: 2; } .cm.db .cm-side { grid-row: 1 / 3; } }
 @media (max-width: 819px) {
+  /* a bare 1fr column is at least as wide as its widest content (the header and the chart toolbar), which pushed
+     the whole dashboard to ~850 px on a 390 px phone; minmax(0, 1fr) keeps it to the screen so the narrow-panel
+     rules (header wrap, stats on their own row) can apply */
+  .cm.db { grid-template-columns: minmax(0, 1fr); }
+  .cm.db .cm-main, .cm.db .cm-main > * { min-width: 0; max-width: 100%; }
   .cm.db .cm-stats .cm-stat:nth-child(n+3) { display: block; }
   .cm.db .cm-tf { display: flex; margin-left: 0; }
   .cm.db .cm-bottom { height: auto; grid-template-columns: 1fr; }
@@ -250,6 +255,12 @@
 .tp-bar i { grid-column: 1 / -1; height: 4px; border-radius: 3px; background: var(--red); overflow: hidden; }
 .tp-bar em { display: block; height: 100%; background: var(--green); }
 .db-tr { grid-template-columns: .9fr .7fr .7fr .9fr .9fr .9fr .8fr .3fr !important; }
+/* phone width: eight columns cut every number short, so the two amount columns (token, pair asset) step aside;
+   date, side, USD, price, trader and the explorer link stay */
+@container (max-width: 480px) {
+  .db-tr { grid-template-columns: .9fr .7fr .8fr 1fr .9fr .3fr !important; }
+  .db-tr > :nth-child(4), .db-tr > :nth-child(5) { display: none; }
+}
 .db-tr .n, .db-tt .n { text-align: right; }
 .db-tr.buy .c, .db-tr.buy .side { color: var(--green); }
 .db-tr.sell .c, .db-tr.sell .side { color: var(--red-text); }
@@ -308,7 +319,14 @@
 .bm-full .bm-tip { left: 24px; bottom: 16px; }
 
 /* TradingView-style chart */
-.pc { position: absolute; inset: 0; display: grid; grid-template-rows: 34px minmax(0, 1fr) 26px; background: #0E1016; }
+.pc { position: absolute; inset: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 34px minmax(0, 1fr) 26px; background: #0E1016; }
+/* narrow panel (phones): the view tabs get a row of their own above the chart instead of the 300 px the toolbar
+   keeps free for them on a wide one, so nothing is pushed off the right edge */
+@container (max-width: 620px) {
+  .cm.db .pc-top { padding-right: 8px; }
+  .cm.db .cm-chart .pc { top: 40px; }
+  .cm.db .db-view { top: 6px; right: 10px; }
+}
 .pc-full { position: fixed; z-index: 100; }
 .pc button { display: inline-flex !important; align-items: center; justify-content: center; gap: 5px; height: 24px; padding: 0 7px !important; border-radius: 5px; color: var(--text-soft) !important; font: 500 11.5px/1 var(--sans) !important; }
 .pc button:hover:not(:disabled) { background: rgba(255,255,255,.06) !important; color: var(--text-primary) !important; }
@@ -710,7 +728,16 @@ body.db-resizing-y, body.db-resizing-y * { cursor: row-resize !important; user-s
   .cm.db.cm-demo .cm-side { grid-row: 1; }
   .cm.db.cm-demo .cm-main { grid-template-rows: auto minmax(0, 1fr) auto; }
 }
-@media (max-width: 819px) { .cm.db.cm-demo .cm-side { display: none; } .cm.db.cm-demo .cm-bottom { height: 200px; grid-template-columns: 1fr; } .cm.db.cm-demo .cm-bottom .cm-pane + .cm-pane { display: none; } }
+@media (max-width: 819px) {
+  .cm.db.cm-demo .cm-side { display: none; } .cm.db.cm-demo .cm-bottom { height: 200px; grid-template-columns: 1fr; } .cm.db.cm-demo .cm-bottom .cm-pane + .cm-pane { display: none; }
+  /* on a phone the token header wraps to several rows: a fixed-height frame then squeezed the chart and stacked the
+     tabs on top of it, so the demo grows with its content, with a chart of its own fixed height */
+  .cm.db.cm-demo { height: auto; grid-template-rows: auto auto; }
+  .cm.db.cm-demo .cm-main { grid-template-rows: auto 300px auto; }
+  /* the landing's floating dock already switches the view: no second set of tabs inside the chart */
+  .cm.db.cm-demo .db-view { display: none; }
+  .cm.db.cm-demo .cm-chart .pc { top: 0; }
+}
 .dd-ex { position: absolute; inset: 0; display: grid; place-items: center; padding: 36px 16px 28px; }
 .dd-ex svg { width: 100%; height: 100%; max-height: 100%; }
 .dd-tag { position: absolute; left: 12px; bottom: 10px; padding: 3px 8px; border-radius: 999px; background: rgba(255,255,255,.05); border: 1px solid var(--border-line); color: var(--text-soft); font: 500 10.5px/1.3 var(--mono); }
@@ -802,10 +829,13 @@ body.db-resizing-y, body.db-resizing-y * { cursor: row-resize !important; user-s
 .us-row .bad { color: #FF6B78; }
 .us-row.us-src { grid-template-columns: minmax(0, 1fr) 80px; }
 
-/* token header: one row. Stats shrink and wrap inside their own column; id and buttons never break */
-.cm.db .db-head { flex-wrap: nowrap !important; align-items: center; }
-.cm.db .db-head > * { flex: none; }
-.cm.db .db-head > .cm-stats { flex: 1 1 0; min-width: 0; }
+/* token header: one row on a wide panel. Stats shrink and wrap inside their own column; id and buttons never break.
+   On a narrow panel (phones) globals.css wraps it instead: stats on their own row, buttons below the name */
+@container (min-width: 621px) {
+  .cm.db .db-head { flex-wrap: nowrap !important; align-items: center; }
+  .cm.db .db-head > * { flex: none; }
+  .cm.db .db-head > .cm-stats { flex: 1 1 0; min-width: 0; }
+}
 .cm.db .db-idl, .cm.db .db-idl > * { white-space: nowrap; }
 .cm.db .db-idl > span, .cm.db .db-idl > a, .cm.db .db-idl > button { display: inline-flex; align-items: center; gap: 4px; flex: none; }
 
