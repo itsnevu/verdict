@@ -974,3 +974,14 @@ main:focus { outline: none; }
 :root { --mono: var(--sans); }
 body { font-variant-numeric: tabular-nums; }
 code, pre, kbd, samp, .codeblock, .code { font-family: var(--font-mono), "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+/* token header (dashboard + landing demo): the chain logo stays inline with its name, and on narrow panels the
+   stats drop to their own full-width row instead of stacking into a tall column that pushes the buttons off */
+.cm.db .db-idl svg { display: inline-block; flex: none; }
+.cm.db .db-idl > span, .cm.db .db-idl > a { white-space: nowrap; }
+@container (max-width: 620px) {
+  .cm.db .db-head { flex-wrap: wrap !important; row-gap: 10px; }
+  .cm.db .db-head > .cm-stats { flex: 1 1 100%; order: 3; display: flex; flex-wrap: wrap; gap: 6px 16px; }
+  .cm.db .db-head > .cm-stats .cm-stat { display: block; }
+  .cm.db .db-head > .cm-id { margin-right: auto; min-width: 0; }
+}
