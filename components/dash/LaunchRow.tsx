@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { ChefHat, Crosshair, Crown, Globe, Plus, Send } from 'lucide-react';
+import { Check, ChefHat, Copy, Crosshair, Crown, Globe, Plus, Send } from 'lucide-react';
 
 export type Pad = { name: string; short: string; color: string; icon: string | null };
 export type Row = {
@@ -42,6 +42,16 @@ export default function LaunchRow({ r, onPick, onFacts, noFacts }: { r: Row; onP
     return () => { live = false; };
   }, [r.token, r.bornAt, r.creator]);
   const stop = (e: React.MouseEvent) => e.stopPropagation();
+  const [copied, setCopied] = useState(false);
+  const copyCa = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const done = () => { setCopied(true); setTimeout(() => setCopied(false), 1200); };
+    navigator.clipboard?.writeText(r.token).then(done, () => {
+      // older browsers / blocked clipboard: fall back to a hidden textarea
+      const t = document.createElement('textarea'); t.value = r.token; document.body.appendChild(t); t.select();
+      try { document.execCommand('copy'); done(); } catch { /* nothing else to try */ } finally { t.remove(); }
+    });
+  };
   return (
     <li className="lr" onClick={onPick} onKeyDown={(e) => { if (e.key === 'Enter') onPick(); }} tabIndex={0} role="button" aria-label={`Open ${r.symbol}`}>
       <span className="lr-av" style={r.image && !broken ? undefined : { background: grad(r.token) }}>
@@ -59,6 +69,9 @@ export default function LaunchRow({ r, onPick, onFacts, noFacts }: { r: Row; onP
         </span>
         <span className="lr-meta">
           <span className="lr-age" title="Token age">{age(r.bornAt)}</span>
+          <button type="button" className={`lr-ca ${copied ? 'ok' : ''}`} onClick={copyCa} onKeyDown={(e) => e.stopPropagation()} aria-label={copied ? 'Contract address copied' : `Copy contract address ${r.token}`} title={copied ? 'Copied' : `Copy CA · ${r.token.slice(0, 6)}…${r.token.slice(-4)}`}>
+            {copied ? <Check aria-hidden /> : <Copy aria-hidden />}<span>{copied ? 'Copied' : 'CA'}</span>
+          </button>
           {r.website && <a href={r.website} target="_blank" rel="noreferrer" onClick={stop} aria-label="Website" title={r.website}><Globe aria-hidden /></a>}
           {r.x && <a href={r.x} target="_blank" rel="noreferrer" onClick={stop} aria-label="X" title={r.x}><X /></a>}
           {r.telegram && <a href={r.telegram} target="_blank" rel="noreferrer" onClick={stop} aria-label="Telegram" title={r.telegram}><Send aria-hidden /></a>}

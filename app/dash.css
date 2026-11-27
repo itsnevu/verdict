@@ -672,3 +672,9 @@ body.db-resizing-y, body.db-resizing-y * { cursor: row-resize !important; user-s
 /* DEX Paid toasts sit at the top, just under the header */
 .db-toasts { top: 72px; bottom: auto; right: 50%; transform: translateX(50%); width: min(360px, calc(100vw - 32px)); }
 @keyframes dbToastIn { from { transform: translateY(-10px); opacity: 0; } to { transform: none; opacity: 1; } }
+
+/* copy contract address on each launch row */
+.lr-ca { display: inline-flex; align-items: center; gap: 3px; height: 18px; padding: 0 5px !important; border-radius: 4px; border: 1px solid var(--border-hair) !important; color: var(--text-soft) !important; font: 600 10px/1 var(--mono) !important; cursor: pointer; }
+.lr-ca svg { width: 10px; height: 10px; }
+.lr-ca:hover { color: var(--text-primary) !important; border-color: var(--text-muted) !important; }
+.lr-ca.ok { color: var(--green) !important; border-color: rgba(47,227,172,.4) !important; }
