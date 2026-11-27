@@ -577,8 +577,20 @@ export default function Dashboard() {
             const left = Math.max(0, budget.remainingUnits);
             const pct = budget.quotaUnits ? Math.min(100, (left / budget.quotaUnits) * 100) : 0;
             return (
-              <div className={`db-quota ${pct <= 10 ? 'low' : ''}`} title="Every check, scan and wallet read costs units from your daily quota. Unused units do not carry over.">
-                <div className="db-quota-row"><span>Daily quota</span><b>{Math.round(left)} / {budget.quotaUnits}</b></div>
+              <div className={`db-quota ${pct <= 10 ? 'low' : ''}`}>
+                <div className="db-quota-row">
+                  <span className="db-quota-l">Daily quota
+                    <button type="button" className="db-qi" aria-label="What is the daily quota?" aria-describedby="db-qtip">
+                      <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden><circle cx="8" cy="8" r="6.6" fill="none" stroke="currentColor" strokeWidth="1.4" /><path d="M8 4.6v4.2" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /><circle cx="8" cy="11.2" r=".95" fill="currentColor" /></svg>
+                    </button>
+                    <span className="db-qtip" id="db-qtip" role="tooltip">
+                      <b>Your daily allowance for Quarn checks.</b>
+                      Every check that reads the chain costs units: a scan 1, a one-click Check 3, holders or tax 1, wallet holdings or approvals 1. Charts, prices and the launch list are free.
+                      <span>{budget.quotaUnits} units per signed-in wallet, reset at 00:00 UTC. Unused units do not carry over.</span>
+                    </span>
+                  </span>
+                  <b>{Math.round(left)} / {budget.quotaUnits}</b>
+                </div>
                 <div className="db-quota-bar" role="meter" aria-label="Daily quota left" aria-valuemin={0} aria-valuemax={budget.quotaUnits} aria-valuenow={Math.round(left)}><i style={{ width: `${pct}%` }} /></div>
                 <small>{left > 0 ? `units left · resets in ${untilReset()}` : `Used up · resets in ${untilReset()} (00:00 UTC)`}</small>
               </div>

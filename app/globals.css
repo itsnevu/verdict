@@ -1082,3 +1082,13 @@ code, pre, kbd, samp, .codeblock, .code { font-family: var(--font-mono), "IBM Pl
 .qc-btn.v-caution { background: #FFAA46; color: #1E1300; border: 0; box-shadow: 0 0 0 1px rgba(255,170,70,.35); }
 .qc-btn.v-no { background: #FF5C6C; color: #fff; border: 0; box-shadow: 0 0 0 1px rgba(255,92,108,.35); }
 .lr-facts > span.qc { margin-left: auto; padding: 0; border: 0; background: none; height: auto; }
+
+/* daily quota: a round "!" that explains what the units are on hover or keyboard focus */
+.db-quota { position: relative; }
+.db-quota-l { display: inline-flex; align-items: center; gap: 4px; }
+.db-qi { display: inline-grid; place-items: center; width: 16px; height: 16px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--text-muted); cursor: help; }
+.db-qi:hover, .db-qi:focus-visible { color: var(--text-primary); outline: none; }
+.db-qtip { position: absolute; left: 0; right: 0; top: calc(100% + 6px); z-index: 30; display: grid; gap: 6px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border-line); background: var(--bg-elevated, #14151B); box-shadow: 0 12px 30px rgba(0,0,0,.5); color: var(--text-soft); font: 500 11.5px/1.45 var(--sans); text-align: left; opacity: 0; visibility: hidden; transform: translateY(-2px); transition: opacity .12s, transform .12s, visibility .12s; pointer-events: none; }
+.db-qtip b { color: var(--text-primary); font: 600 12px/1.35 var(--sans); }
+.db-qtip span { color: var(--text-muted); font-size: 11px; }
+.db-quota-l:has(.db-qi:hover) .db-qtip, .db-quota-l:has(.db-qi:focus-visible) .db-qtip { opacity: 1; visibility: visible; transform: none; }
