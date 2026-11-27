@@ -1,16 +1,16 @@
 'use client';
 import { useState } from 'react';
-import ConsoleMock, { type View } from '../mock/ConsoleMock';
+import DashDemo, { type View } from '../mock/DashDemo';
 
 const VIEWS: { id: View; label: string }[] = [
-  { id: 'rating', label: 'Rating' },
-  { id: 'wallet', label: 'Wallet' },
-  { id: 'gate', label: 'Gate' },
+  { id: 'price', label: 'Price' },
+  { id: 'score', label: 'Score history' },
+  { id: 'map', label: 'Bubble map' },
 ];
 
 /** Floating dock (sticky to the bottom of the viewport while the mock is on screen) + the console mock. */
 export default function ProductView() {
-  const [view, setView] = useState<View>('rating');
+  const [view, setView] = useState<View>('price');
   const i = VIEWS.findIndex((v) => v.id === view);
   return (
     <>
@@ -25,7 +25,7 @@ export default function ProductView() {
       <div className="mock-pad">
         <div className="mframe">
           <div className="mframe-in">
-            <ConsoleMock view={view} onView={setView} />
+            <DashDemo view={view} onView={setView} />
           </div>
         </div>
       </div>

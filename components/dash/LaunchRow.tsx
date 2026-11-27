@@ -25,11 +25,12 @@ const usd = (n?: number | null) => (n == null ? '—' : n >= 1e6 ? `$${(n / 1e6)
 const grad = (a: string) => { let h = 0; for (const c of a) h = (h * 31 + c.charCodeAt(0)) >>> 0; const x = h % 360; return `linear-gradient(135deg, hsl(${x} 70% 55%), hsl(${(x + 60) % 360} 75% 40%))`; };
 
 /** One launch, BasedBot-style but quiet: logo with a launchpad badge, socials, age, cap and holders. */
-export default function LaunchRow({ r, onPick, onFacts }: { r: Row; onPick: () => void; onFacts?: (f: Facts) => void }) {
+export default function LaunchRow({ r, onPick, onFacts, noFacts }: { r: Row; onPick: () => void; onFacts?: (f: Facts) => void; noFacts?: boolean }) {
   const [broken, setBroken] = useState(false);
   // BasedBot-style facts, loaded per row from the chain (cached server-side)
   const [facts, setFacts] = useState<Facts | null>(null);
   useEffect(() => {
+    if (noFacts) return;
     let live = true;
     const qs = new URLSearchParams({ ...(r.bornAt ? { born: String(r.bornAt) } : {}), ...(r.creator ? { creator: r.creator } : {}) });
     const get = (n: number): void => {
@@ -64,14 +65,14 @@ export default function LaunchRow({ r, onPick, onFacts }: { r: Row; onPick: () =
           {r.taxPct != null && <span className={`lr-tax ${r.taxPct >= 5 ? 'hi' : ''}`} title="Fee on every buy and sell, set by the creator">Tax {r.taxPct}%</span>}
           {r.pad && <span className="lr-padname">{r.pad.name}</span>}
         </span>
-        <span className="lr-facts">
+        {!noFacts && <span className="lr-facts">
           {facts ? <>
             <span className={facts.top10 != null && facts.top10 >= 30 ? 'warn' : ''} title="Top 10 holders' share (pools and contracts excluded)"><Crown aria-hidden />{p(facts.top10)}</span>
             <span className={facts.dev != null && facts.dev >= 5 ? 'warn' : ''} title="Creator still holds"><ChefHat aria-hidden />{p(facts.dev)}</span>
             <span className={facts.snipers != null && facts.snipers >= 5 ? 'warn' : ''} title={`${facts.snipersCount} first-block buyers still hold`}><Crosshair aria-hidden />{p(facts.snipers)}</span>
             <span className={facts.paid ? 'ok' : 'off'} title={facts.paid ? 'Paid DexScreener profile' : 'No paid DexScreener profile'}><img className="lr-ds" src="/api/quarn/img?u=https%3A%2F%2Fdexscreener.com%2Ffavicon.png" alt="" width={12} height={12} />{facts.paid ? 'Paid' : 'Unpaid'}</span>
           </> : <span className="lr-fload" aria-label="Loading token facts" />}
-        </span>
+        </span>}
       </span>
       <span className="lr-side">
         <span className="lr-num">{r.mcap != null ? <><small>MC</small> {usd(r.mcap)}</> : <><small>Liq</small> {usd(r.liq)}</>}</span>

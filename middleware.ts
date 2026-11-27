@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 // API routes open without a session: login itself, and what the public landing page shows
 const PUBLIC = [
   /^\/api\/auth\//, /^\/api\/quarn\/auth\//,
-  /^\/api\/quarn\/prices/, /^\/api\/quarn\/launches/,
+  /^\/api\/quarn\/prices/, /^\/api\/quarn\/launches/, /^\/api\/quarn\/demo$/,
   /^\/api\/quarn\/(market|scan|tokens|tool|img)(\/|$|\?)/,
 ]
 const SESSION_COOKIE = 'qrn_sess'

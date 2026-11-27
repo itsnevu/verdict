@@ -38,6 +38,8 @@ for i in $(seq 1 40); do
   sleep 1
 done
 echo "site http $code"
+# warm the landing demo cache so the first visitor does not wait on the chain read
+curl -s -o /dev/null --max-time 90 http://127.0.0.1:3010/api/quarn/demo &
 [ "$code" = "200" ] || { echo "! site is not answering, check: pm2 logs quarn"; exit 1; }
 
 # keep the five newest releases

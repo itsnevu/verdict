@@ -607,3 +607,32 @@ body.db-resizing-y, body.db-resizing-y * { cursor: row-resize !important; user-s
 .cm.db .cm-tok .badge { max-width: 100%; flex: none; }
 @container side (max-width: 240px) { .cm.db .cm-tok .badge { font-size: 8.5px; padding: 0 4px; letter-spacing: .02em; } }
 @container side (max-width: 172px) { .cm.db .cm-tok .badge { width: 9px; height: 9px; min-width: 0; padding: 0; border-radius: 50%; font-size: 0; overflow: hidden; background: currentColor; } }
+
+/* ── landing demo (components/mock/DashDemo): the dashboard at a fixed size inside the landing frame ── */
+.cm.db.cm-demo { height: 660px; min-height: 0; user-select: none; grid-template-rows: minmax(0, 1fr) auto; }
+@media (min-width: 1140px) { .cm.db.cm-demo { grid-template-columns: 196px minmax(0, 1fr) 300px; } }
+.cm.db.cm-demo .cm-side, .cm.db.cm-demo .cm-right { height: auto; position: static; }
+.cm.db.cm-demo .cm-bottom { height: 196px; }
+.cm.db.cm-demo .cm-tokens { overflow: hidden; }
+.cm.db.cm-demo button[tabindex="-1"] { cursor: default; }
+.cm.db.cm-demo .lr { cursor: default; }
+@media (max-width: 1139px) {
+  .cm.db.cm-demo { height: 620px; grid-template-rows: minmax(0, 1fr) auto; }
+  .cm.db.cm-demo .cm-right { display: none; }
+  .cm.db.cm-demo .cm-side { grid-row: 1; }
+  .cm.db.cm-demo .cm-main { grid-template-rows: auto minmax(0, 1fr) auto; }
+}
+@media (max-width: 819px) { .cm.db.cm-demo .cm-side { display: none; } .cm.db.cm-demo .cm-bottom { height: 200px; grid-template-columns: 1fr; } .cm.db.cm-demo .cm-bottom .cm-pane + .cm-pane { display: none; } }
+.dd-ex { position: absolute; inset: 0; display: grid; place-items: center; padding: 36px 16px 28px; }
+.dd-ex svg { width: 100%; height: 100%; max-height: 100%; }
+.dd-tag { position: absolute; left: 12px; bottom: 10px; padding: 3px 8px; border-radius: 999px; background: rgba(255,255,255,.05); border: 1px solid var(--border-line); color: var(--text-soft); font: 500 10.5px/1.3 var(--mono); }
+.dd-chip, .dd-pad { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; border-radius: 6px; border: 1px solid var(--border-line); color: var(--text-soft); font: 600 11px/1 var(--sans); }
+.dd-pad { border-radius: 999px; }
+.dd-pad.on { border-color: var(--accent); color: var(--accent-text); background: rgba(139,92,246,.1); }
+.dd-pad i { display: inline-grid; place-items: center; width: 13px; height: 13px; border-radius: 50%; font: 700 7px/1 var(--sans); color: #0E0F14; font-style: normal; }
+.dd-pad small { color: var(--text-muted); font-weight: 500; }
+
+.cm.db.cm-demo .db-bell { display: none; }
+.cm.db.cm-demo .cm-head { flex-wrap: nowrap; }
+.cm.db.cm-demo .cm-tokens { flex: none; max-height: none; }
+.cm.db.cm-demo .dd-me span:last-child { color: var(--text-soft); font-size: 11.5px; line-height: 1.45; }
