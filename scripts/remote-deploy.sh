@@ -17,6 +17,8 @@ set -a; . "$SHARED/site.env"; set +a
 # NODE_ENV=production is set above: still install devDependencies, the build needs them (tailwind, typescript)
 npm ci --include=dev --no-audit --no-fund --loglevel=error
 npm run build
+# the CLI tarball served at /quarn.tgz (npx -y https://quarn.xyz/quarn.tgz init)
+( cd cli && npm pack --silent >/dev/null && mv -f quarn-*.tgz quarn.tgz )
 
 if [ "$WHAT" != "site" ]; then
   echo "→ backend: docker compose (project quarn)"

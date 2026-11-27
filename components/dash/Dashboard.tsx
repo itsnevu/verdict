@@ -1,7 +1,7 @@
 'use client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Bell, BellOff, Search, Settings, BookOpen, Check, Copy, ExternalLink, Gauge, KeyRound, Loader2, LogOut, Plus, RefreshCw, ShieldAlert, X } from 'lucide-react';
+import { BarChart3, Bell, BellOff, Search, Settings, BookOpen, Check, Copy, ExternalLink, Gauge, KeyRound, Loader2, LogOut, Plus, RefreshCw, ShieldAlert, X } from 'lucide-react';
 import { Mark } from '../Logo';
 import Badge, { labelTone } from '../ui/Badge';
 import BrandLogo from '../BrandLogos';
@@ -69,6 +69,9 @@ function Avatar({ m, addr, size = 22, pad }: { m?: Market | null; addr: string; 
 export default function Dashboard() {
   const [me, setMe] = useState<string | null>(null);
   const [apiUp, setApiUp] = useState<boolean | null>(null);
+  // the Usage link shows only for owner wallets (the server decides)
+  const [owner, setOwner] = useState(false);
+  useEffect(() => { q<{ owner: boolean }>('/usage?probe=1').then((r) => setOwner(Boolean(r.data?.owner))); }, []);
   const [watch, setWatch] = useState<string[]>(DEFAULT_WATCH);
   const [sel, setSel] = useState(DEFAULT_WATCH[0]);
   const [toks, setToks] = useState<Record<string, Tok>>({});
@@ -455,6 +458,7 @@ export default function Dashboard() {
         <nav className="cm-navl db-nav">
           <Link href="/app" aria-current="page"><Gauge aria-hidden /> Overview</Link>
           <Link href="/app/keys"><KeyRound aria-hidden /> API keys</Link>
+          {owner && <Link href="/app/usage"><BarChart3 aria-hidden /> Usage</Link>}
           <a href={docsHref('')}><BookOpen aria-hidden /> Docs</a>
         </nav>
         <nav className="db-social" aria-label="Quarn community">

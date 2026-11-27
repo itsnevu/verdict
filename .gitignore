@@ -8,3 +8,6 @@ data/
 *.db
 *.db-wal
 *.db-shm
+
+# CLI tarball, built on deploy and served at /quarn.tgz
+cli/*.tgz

@@ -46,6 +46,8 @@ CREATE TABLE IF NOT EXISTS ohlcv (
   PRIMARY KEY (pool, tf, bucket_ts)
 );
 CREATE TABLE IF NOT EXISTS index_errors (ts INTEGER NOT NULL, pool TEXT, reason TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS installs (ts INTEGER NOT NULL, day TEXT NOT NULL, ip_hash TEXT NOT NULL, ua TEXT);
+CREATE INDEX IF NOT EXISTS installs_ts ON installs (ts);
 CREATE TABLE IF NOT EXISTS sessions (
   id TEXT PRIMARY KEY, wallet TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL
 );
