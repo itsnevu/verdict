@@ -8,7 +8,9 @@ export type XProfile = { kind: 'x-profile'; url: string; handle: string; name: s
 export type XPost = { kind: 'x-post'; url: string; author: { handle: string; name: string; avatar: string | null; verified: boolean; followers: number | null }; text: string; image: string | null; at: string | null; likes: number | null; reposts: number | null; replies: number | null; views: number | null; bookmarks: number | null }
 export type GhRepo = { kind: 'gh-repo'; url: string; name: string; owner: string; avatar: string | null; description: string | null; stars: number; forks: number; language: string | null; pushedAt: string | null }
 export type GhUser = { kind: 'gh-user'; url: string; login: string; name: string | null; avatar: string | null; bio: string | null; repos: number; followers: number; createdAt: string | null; org: boolean }
-export type LinkCard = XProfile | XPost | GhRepo | GhUser
+/** A plain website: how old its domain is, from the registry's RDAP record (a domain bought last week is a warning sign). */
+export type Site = { kind: 'site'; url: string; domain: string; registered: string | null; ageDays: number | null; registrar: string | null; expires: string | null }
+export type LinkCard = XProfile | XPost | GhRepo | GhUser | Site
 
 export type Parsed = { kind: 'x-profile'; handle: string } | { kind: 'x-post'; handle: string; id: string } | { kind: 'gh-repo'; owner: string; repo: string } | { kind: 'gh-user'; login: string }
 
@@ -38,6 +40,16 @@ export function parseLink(link: string | null | undefined): Parsed | null {
     return { kind: 'gh-user', login: o }
   }
   return null
+}
+
+/** A plain https website (not X or GitHub): its domain, for the domain-age card. */
+export function parseSite(link: string | null | undefined): { kind: 'site'; domain: string; url: string } | null {
+  if (!link) return null
+  let u: URL
+  try { u = new URL(/^https?:\/\//i.test(link.trim()) ? link.trim() : `https://${link.trim()}`) } catch { return null }
+  const host = u.hostname.toLowerCase().replace(/^www\./, '')
+  if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(host) || /(^|\.)(x|twitter|github|t)\.(com|me)$/.test(host)) return null
+  return { kind: 'site', domain: host, url: u.toString() }
 }
 
 const keyOf = (p: Parsed) => (p.kind === 'x-profile' ? `xp:${p.handle}` : p.kind === 'x-post' ? `xt:${p.id}` : p.kind === 'gh-repo' ? `gr:${p.owner}/${p.repo}` : `gu:${p.login}`).toLowerCase()
@@ -87,6 +99,37 @@ async function ghUser(login: string): Promise<GhUser | null> {
   const d = await get<{ login: string; html_url: string; name: string | null; type: string; bio: string | null; public_repos: number; followers: number; created_at: string | null; avatar_url?: string }>(`https://api.github.com/users/${login}`)
   if (!d) return null
   return { kind: 'gh-user', url: d.html_url, login: d.login, name: d.name, avatar: d.avatar_url ?? null, bio: d.bio, repos: d.public_repos, followers: d.followers, createdAt: d.created_at, org: d.type === 'Organization' }
+}
+
+type Rdap = { events?: { eventAction?: string; eventDate?: string }[]; entities?: { roles?: string[]; vcardArray?: [string, [string, unknown, string, unknown][]] }[] }
+
+/** RDAP via rdap.org (it redirects to the registry). A subdomain falls back to its registered domain. */
+async function site(domain: string, url: string): Promise<Site> {
+  const labels = domain.split('.')
+  const tries = labels.length > 2 ? [domain, labels.slice(-2).join('.')] : [domain]
+  for (const d of tries) {
+    const r = await fetch(`https://rdap.org/domain/${d}`, { headers: { accept: 'application/rdap+json, application/json', 'user-agent': 'quarn-dashboard' }, signal: AbortSignal.timeout(6000), redirect: 'follow' }).catch(() => null)
+    if (!r?.ok) continue
+    const j = (await r.json().catch(() => null)) as Rdap | null
+    if (!j) continue
+    const ev = (a: string) => j.events?.find((e) => e.eventAction === a)?.eventDate ?? null
+    const registered = iso(ev('registration'))
+    const reg = j.entities?.find((e) => e.roles?.includes('registrar'))
+    const fn = reg?.vcardArray?.[1]?.find((x) => x[0] === 'fn')?.[3]
+    return { kind: 'site', url, domain: d, registered, ageDays: registered ? Math.floor((Date.now() - Date.parse(registered)) / 86_400_000) : null, registrar: typeof fn === 'string' ? fn.replace(/,? Inc\.?$/, '') : null, expires: iso(ev('expiration')) }
+  }
+  // some registries (.io) publish no RDAP date: the card says the age is unknown rather than guessing
+  return { kind: 'site', url, domain, registered: null, ageDays: null, registrar: null, expires: null }
+}
+
+/** Domain age card, cached 24 h per domain. */
+export async function siteCard(domain: string, url: string): Promise<Site> {
+  const key = `site:${domain}`
+  const hit = cache.get(key)
+  if (hit && hit.v && Date.now() - hit.at < 24 * 3_600_000) return hit.v as Site
+  const v = await site(domain, url)
+  cache.set(key, { at: Date.now(), v })
+  return v
 }
 
 const g = globalThis as unknown as { __lc?: Map<string, { at: number; v: LinkCard | null }>; __lcJobs?: Map<string, Promise<LinkCard | null>> }

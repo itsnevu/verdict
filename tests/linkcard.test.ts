@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { parseLink } from '../lib/linkcard';
+import { parseLink, parseSite } from '../lib/linkcard';
+import { devLine } from '../components/dash/QuickCheck';
 
 describe('link previews: what a launch row link points at', () => {
   it('X profiles and posts, with tracking junk and escaped ampersands', () => {
@@ -19,5 +20,21 @@ describe('link previews: what a launch row link points at', () => {
     expect(parseLink('https://t.me/quarn')).toBeNull();
     expect(parseLink('https://quarn.xyz')).toBeNull();
     expect(parseLink('')).toBeNull();
+  });
+  it('plain websites give their domain for the age card; X, GitHub and Telegram do not', () => {
+    expect(parseSite('https://www.ascendlaunch.xyz/token/0xabc')).toMatchObject({ kind: 'site', domain: 'ascendlaunch.xyz' });
+    expect(parseSite('volta.family')).toMatchObject({ domain: 'volta.family' });
+    expect(parseSite('https://x.com/foo')).toBeNull();
+    expect(parseSite('https://t.me/foo')).toBeNull();
+    expect(parseSite('not a url')).toBeNull();
+  });
+});
+
+describe('Check: dev line', () => {
+  it('says plainly whether the creator sold', () => {
+    expect(devLine({ address: '0x1', holdsPct: 4.9, tokensBought: 0, tokensSold: 0 }).text).toBe("Dev: hasn't sold, holds 4.90% of supply");
+    expect(devLine({ address: '0x1', holdsPct: 0, tokensBought: 5, tokensSold: 5 })).toMatchObject({ status: 'warn', text: 'Dev sold, holds 0% of supply now' });
+    expect(devLine({ address: '0x1', holdsPct: 12, tokensBought: 0, tokensSold: 3 }).text).toBe('Dev sold some, still holds 12% of supply');
+    expect(devLine(null).status).toBe('unknown');
   });
 });

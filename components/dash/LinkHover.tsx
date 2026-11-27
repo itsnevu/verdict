@@ -1,11 +1,11 @@
 'use client';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { BadgeCheck, Bookmark, CalendarDays, ExternalLink, GitFork, Heart, MessageCircle, Repeat2, Star } from 'lucide-react';
+import { BadgeCheck, Bookmark, CalendarDays, ExternalLink, GitFork, Globe, Heart, MessageCircle, Repeat2, Star, TriangleAlert } from 'lucide-react';
 import type { LinkCard } from '@/lib/linkcard';
 
-/** previewable links only: x.com / twitter.com profiles and posts, github.com repos and users */
-export const previewable = (u: string | null | undefined) => !!u && /^(https?:\/\/)?(www\.|mobile\.)?(x\.com|twitter\.com|github\.com)\/[A-Za-z0-9_-]/i.test(u.trim());
+/** previewable: X profiles and posts, GitHub repos and users, and any other website (its domain age) */
+export const previewable = (u: string | null | undefined) => !!u && /^(https?:\/\/)?[a-z0-9.-]+\.[a-z]{2,}(\/|$|\?)/i.test(u.trim()) && !/^(https?:\/\/)?(www\.)?t\.me\//i.test(u.trim());
 
 const memo = new Map<string, Promise<LinkCard | null>>();
 const load = (u: string) => {
@@ -54,6 +54,21 @@ function Card({ c }: { c: LinkCard }) {
       <span className="lh-cta">Read more on X</span>
     </div>
   );
+  if (c.kind === 'site') {
+    const fresh = c.ageDays !== null && c.ageDays < 30;
+    const age = c.ageDays === null ? null : c.ageDays < 1 ? 'today' : c.ageDays < 60 ? `${c.ageDays} days ago` : c.ageDays < 730 ? `${Math.round(c.ageDays / 30)} months ago` : `${(c.ageDays / 365).toFixed(1)} years ago`;
+    return (
+      <div className="lh-body">
+        <div className="lh-name"><Globe aria-hidden /><b>{c.domain}</b></div>
+        {c.registered ? (
+          <div className={`lh-age ${fresh ? 'warn' : ''}`}>{fresh && <TriangleAlert aria-hidden />}Registered {age}{c.registrar ? ` · ${c.registrar}` : ''}</div>
+        ) : <div className="lh-age unknown">Domain age unknown: this registry publishes no date</div>}
+        {c.registered && <div className="lh-meta"><CalendarDays aria-hidden /> {when(c.registered)?.split(',').slice(0, 2).join(',')}{c.expires ? ` · expires ${month(c.expires)}` : ''}</div>}
+        {fresh && <p className="lh-text lh-warn-text">A domain under 30 days old: common for fresh launches, and also for rugs.</p>}
+        <span className="lh-cta">Open website</span>
+      </div>
+    );
+  }
   if (c.kind === 'gh-repo') return (
     <div className="lh-body">
       <div className="lh-row">{c.avatar && <img className="lh-av sq" src={c.avatar} alt="" />}<div><div className="lh-name"><GH /><b>{c.name}</b></div>{c.pushedAt && <div className="lh-handle">updated {ago(c.pushedAt)}</div>}</div></div>
