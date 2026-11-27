@@ -307,7 +307,7 @@ async function readOnchain(svc: QuarnService, address: string, inputs: Parameter
   }
 }
 
-type AnyTool = (typeof TOOL_DEFS)[number] | typeof ATTEST_DEF | (typeof SKILL_DEFS)[number];
+type AnyTool = (typeof TOOL_DEFS)[number] | typeof ATTEST_DEF | (typeof SKILL_DEFS)[number] | (typeof PLUS_DEFS)[number];
 export const ALL_TOOLS: readonly AnyTool[] = [...TOOL_DEFS, ATTEST_DEF, ...SKILL_DEFS, ...PLUS_DEFS];
 export const TOOL_MAP = new Map<string, AnyTool>(ALL_TOOLS.map((t) => [t.name, t]));
 

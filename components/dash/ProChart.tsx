@@ -5,6 +5,7 @@ import {
   Camera, ChartCandlestick, ChartLine, Crosshair, Eye, EyeOff, Lock, LockOpen, Magnet, Maximize2, Minimize2, Minus,
   MoveRight, MoveUpRight, Ruler, Square, Trash2, Type, GripVertical,
 } from 'lucide-react';
+import { EXPLORER } from '@/lib/wallet';
 
 type Candle = { t: number; o: number; h: number; l: number; c: number; v: number };
 type Iv = '1m' | '5m' | '15m' | '1h' | '4h' | '1d';
@@ -30,15 +31,31 @@ const TOOLS: { k: Tool; icon: React.ComponentType<{ 'aria-hidden'?: boolean }>; 
   { k: 'measure', icon: Ruler, tip: 'Measure: click two points' },
 ];
 
+const SUB = '₀₁₂₃₄₅₆₇₈₉';
+// market cap reads 3.2K / 15.4K / 1.20M; prices keep their zeros (0.00001662), and past 6 zeros use 0.0₇1662
 const f = (n: number) => {
   const a = Math.abs(n);
   if (a >= 1e9) return `${(n / 1e9).toFixed(2)}B`;
   if (a >= 1e6) return `${(n / 1e6).toFixed(2)}M`;
-  if (a >= 1e4) return `${(n / 1e3).toFixed(1)}K`;
+  if (a >= 1e3) return `${(n / 1e3).toFixed(a >= 1e4 ? 1 : 2)}K`;
   if (a >= 1) return n.toFixed(a >= 100 ? 2 : 4);
-  if (a === 0) return '0';
-  return n.toPrecision(4);
+  if (a < 1e-12) return '0'; // axis ticks around zero come back as 1e-17 style float dust
+  const zeros = Math.ceil(-Math.log10(a)) - 1;
+  if (zeros <= 6) return n.toFixed(Math.min(12, zeros + 4));
+  const digits = String(Math.round(a * 10 ** (zeros + 4))).slice(0, 4);
+  return `${n < 0 ? '-' : ''}0.0${String(zeros).split('').map((d) => SUB[+d]).join('')}${digits}`;
 };
+const usd = (n: number) => `$${f(n)}`;
+const ago = (t: number) => { const s = Math.max(0, (Date.now() - t) / 1000); return s < 60 ? `${Math.round(s)}s` : s < 3600 ? `${Math.round(s / 60)}m` : s < 86400 ? `${Math.round(s / 3600)}h` : `${Math.round(s / 86400)}d`; };
+const shortA = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
+
+type DevTrade = { t: number; side: 'buy' | 'sell'; tokens: number; tx: string };
+type Tweet = { id: string; t: number; text: string; author: { name: string; username: string; avatar: string | null; followers: number | null } };
+type Marks = { dev: { address: string; holdsPct: number | null; tokensBought: number; tokensSold: number } | null; trades: DevTrade[]; paid: { since: number } | null; tweets: Tweet[]; x: boolean };
+type Pin =
+  | { kind: 'dev'; key: string; x: number; y: number; side: 'buy' | 'sell'; trades: DevTrade[]; usd: number | null; mc: number | null; t: number }
+  | { kind: 'paid'; key: string; x: number; y: number; t: number }
+  | { kind: 'x'; key: string; x: number; y: number; tweet: Tweet };
 const sma = (xs: number[], n: number) => xs.map((_, i) => (i + 1 < n ? null : xs.slice(i + 1 - n, i + 1).reduce((a, b) => a + b, 0) / n));
 const ema = (xs: number[], n: number) => { const k = 2 / (n + 1); let p: number | null = null; return xs.map((x) => (p = p === null ? x : x * k + p * (1 - k))); };
 
@@ -86,6 +103,19 @@ export default function ProChart({ chain, pool, token, sym, quote, quoteAddr, qu
   const [status, setStatus] = useState('loading…');
   const [clock, setClock] = useState('');
   const [src, setSrc] = useState<{ source: string; degraded: boolean } | null>(null);
+
+  // chart markers: dev buys and sells, DEX Paid, X posts with the CA (when the server has X API access)
+  const [marks, setMarks] = useState<Marks | null>(null);
+  const [show, setShow] = useState({ dev: true, paid: true, x: true });
+  const [hover, setHover] = useState<string | null>(null);
+  useEffect(() => {
+    if (!token) return;
+    let live = true;
+    const get = () => fetch(`/api/quarn/marks/${token}`, { cache: 'no-store' }).then((r) => r.json()).then((j: { data?: Marks }) => { if (live && j.data) setMarks(j.data); }).catch(() => null);
+    setMarks(null); get();
+    const id = setInterval(() => { if (document.visibilityState !== 'hidden') get(); }, 30_000);
+    return () => { live = false; clearInterval(id); };
+  }, [token]);
 
   const usdMult = cur === 'usd' && quoteUsd ? quoteUsd : 1;
   const mult = usdMult * (unit === 'mcap' && cur === 'usd' && mcapPerPrice ? mcapPerPrice : 1);
@@ -330,6 +360,92 @@ export default function ProChart({ chain, pool, token, sym, quote, quoteAddr, qu
   const chg = last ? ((last.c - last.o) / last.o) * 100 : 0;
   const unitLabel = cur === 'usd' ? 'USD' : quote ?? 'quote';
   const active = tool !== 'cross';
+
+  // ── markers: each trade, paid order or post is pinned to the candle it happened in ──
+  const pins: Pin[] = [];
+  const ks = data.current, cc = chart.current, ms = main.current;
+  const ivMs = ({ '1m': 60, '5m': 300, '15m': 900, '1h': 3600, '4h': 14_400, '1d': 86_400 } as const)[iv] * 1000;
+  const pxUsd = (k: Candle) => (quoteUsd ? k.c * quoteUsd : null);
+  let devNet: number | null = null;
+  if (marks && cc && ms && ks.length && !hidden) {
+    const barOf = (t: number) => {
+      if (t < ks[0]!.t || t >= ks[ks.length - 1]!.t + ivMs) return null;
+      let lo = 0, hi = ks.length - 1;
+      while (lo < hi) { const m = (lo + hi + 1) >> 1; if (ks[m]!.t <= t) lo = m; else hi = m - 1; }
+      return ks[lo]!;
+    };
+    const at = (k: Candle, p: number) => { const x = cc.timeScale().timeToCoordinate((k.t / 1000) as UTCTimestamp); const y = ms.priceToCoordinate(p * mult); return x === null || y === null ? null : { x, y }; };
+    const above = new Map<number, number>(); // stacked pins over one candle
+    const up = (k: Candle) => { const n = above.get(k.t) ?? 0; above.set(k.t, n + 1); const p = at(k, k.h); return p ? { x: p.x, y: p.y - 14 - n * 24 } : null; };
+    if (show.dev) {
+      const groups = new Map<string, { k: Candle; side: 'buy' | 'sell'; trades: DevTrade[] }>();
+      let net = 0, priced = true;
+      for (const tr of marks.trades) {
+        const k = barOf(tr.t); if (!k) continue;
+        const key = `${k.t}:${tr.side}`;
+        const g = groups.get(key) ?? { k, side: tr.side, trades: [] };
+        g.trades.push(tr); groups.set(key, g);
+        const p = pxUsd(k); if (p === null) priced = false; else net += (tr.side === 'sell' ? 1 : -1) * tr.tokens * p;
+      }
+      devNet = priced && groups.size ? net : null;
+      for (const [key, g] of groups) {
+        const pos = g.side === 'sell' ? up(g.k) : (() => { const p = at(g.k, g.k.l); return p ? { x: p.x, y: p.y + 14 } : null; })();
+        if (!pos) continue;
+        const p = pxUsd(g.k), tokens = g.trades.reduce((s, x) => s + x.tokens, 0);
+        pins.push({ kind: 'dev', key: `d${key}`, ...pos, side: g.side, trades: g.trades, usd: p === null ? null : tokens * p, mc: p !== null && mcapPerPrice ? p * mcapPerPrice : null, t: g.trades[g.trades.length - 1]!.t });
+      }
+    }
+    if (show.paid && marks.paid) { const k = barOf(marks.paid.since); const pos = k && up(k); if (pos) pins.push({ kind: 'paid', key: 'paid', ...pos, t: marks.paid.since }); }
+    if (show.x) for (const tw of marks.tweets) { const k = barOf(tw.t); const pos = k && up(k); if (pos) pins.push({ kind: 'x', key: `x${tw.id}`, ...pos, tweet: tw }); }
+  }
+  const PXW = PX || W;
+  const card = (p: Pin) => {
+    const left = Math.max(4, Math.min(p.x + 14, PXW - 268)), top = Math.max(4, Math.min(p.y - 20, H - 200));
+    const style = { left, top };
+    const when = (t: number) => new Date(t).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    if (p.kind === 'dev') {
+      const tokens = p.trades.reduce((s, x) => s + x.tokens, 0);
+      return (
+        <div className="pc-card" style={style} role="tooltip">
+          <div className="pc-card-h"><span className="pc-pin d static">D</span><div><b>Dev</b><small>{shortA(marks!.dev?.address ?? '')} · creator wallet</small></div></div>
+          <div className={`pc-card-trade ${p.side}`}><span>{p.side === 'sell' ? '↘ SOLD' : '↗ BOUGHT'}</span><b>{p.usd !== null ? usd(p.usd) : `${f(tokens)} ${sym}`}</b></div>
+          <div className="pc-card-meta"><span>{when(p.t)}</span><span>{p.trades.length} trade{p.trades.length > 1 ? 's' : ''}{p.mc !== null ? ` @ MC ${usd(p.mc)}` : ''}</span></div>
+          <div className="pc-card-stats">
+            <span>Dev net flow on chart</span><b className={devNet === null ? '' : devNet >= 0 ? 'up' : 'down'}>{devNet === null ? '—' : `${devNet >= 0 ? '+' : '-'}${usd(Math.abs(devNet))}`}</b>
+            <span>Dev trades</span><b>{marks!.trades.length}</b>
+            <span>Dev holds now</span><b>{marks!.dev?.holdsPct === null || marks!.dev?.holdsPct === undefined ? '—' : `${marks!.dev.holdsPct}%`}</b>
+          </div>
+          <small className="pc-card-note">Sells minus buys at each candle&apos;s close. Estimate, not exact PnL.</small>
+        </div>
+      );
+    }
+    if (p.kind === 'paid') return (
+      <div className="pc-card" style={style} role="tooltip">
+        <div className="pc-card-h"><span className="pc-pin paid static">$</span><div><b>DEX Paid</b><small>DexScreener token profile approved</small></div></div>
+        <div className="pc-card-meta"><span>{when(p.t)}</span><span>{ago(p.t)} ago</span></div>
+      </div>
+    );
+    const tw = p.tweet;
+    return (
+      <div className="pc-card" style={style} role="tooltip">
+        <div className="pc-card-h">
+          {tw.author.avatar ? <img className="pc-pin static" src={`/api/quarn/img?u=${encodeURIComponent(tw.author.avatar)}`} alt="" width={28} height={28} /> : <span className="pc-pin x static">{tw.author.name[0]}</span>}
+          <div><b>{tw.author.name}</b><small>@{tw.author.username}{tw.author.followers !== null ? ` · ${f(tw.author.followers)} followers` : ''} · {ago(tw.t)} ago</small></div>
+        </div>
+        <p className="pc-card-text">{tw.text}</p>
+      </div>
+    );
+  };
+  const pinOf = (p: Pin) => {
+    const open = hover === p.key;
+    const common = { onPointerEnter: () => setHover(p.key), onPointerLeave: () => setHover((h) => (h === p.key ? null : h)), onFocus: () => setHover(p.key), onBlur: () => setHover(null) };
+    const style = { left: p.x, top: p.y };
+    if (p.kind === 'dev') return <a key={p.key} className={`pc-pin d ${p.side} ${open ? 'open' : ''}`} style={style} href={`${EXPLORER}/tx/${p.trades[p.trades.length - 1]!.tx}`} target="_blank" rel="noreferrer" aria-label={`Dev ${p.side === 'sell' ? 'sold' : 'bought'}${p.usd !== null ? ` ${usd(p.usd)}` : ''}`} {...common}>D{p.trades.length > 1 && <sup>{p.trades.length}</sup>}</a>;
+    if (p.kind === 'paid') return <span key={p.key} tabIndex={0} className={`pc-pin paid ${open ? 'open' : ''}`} style={style} aria-label="DEX Paid" {...common}>$</span>;
+    return <a key={p.key} className={`pc-pin x ${open ? 'open' : ''}`} style={style} href={`https://x.com/${p.tweet.author.username}/status/${p.tweet.id}`} target="_blank" rel="noreferrer" aria-label={`Post by @${p.tweet.author.username}`} {...common}>{p.tweet.author.avatar ? <img src={`/api/quarn/img?u=${encodeURIComponent(p.tweet.author.avatar)}`} alt="" /> : p.tweet.author.name[0]}</a>;
+  };
+  const hovered = pins.find((p) => p.key === hover);
+
   return (
     <div className={`pc ${full ? 'pc-full' : ''}`}>
       <div className="pc-top">
@@ -360,6 +476,12 @@ export default function ProChart({ chain, pool, token, sym, quote, quoteAddr, qu
           <button type="button" className={cur === 'usd' ? 'on' : ''} onClick={() => setCur('usd')}>USD</button>/
           <button type="button" className={cur === 'token' ? 'on' : ''} onClick={() => { setCur('token'); setUnit('price'); }}>{quote ?? 'Quote'}</button>
         </div>
+        <span className="pc-sep" />
+        <div className="pc-grp pc-txt pc-marks" aria-label="Chart markers">
+          <button type="button" className={show.dev ? 'on' : ''} onClick={() => setShow((m) => ({ ...m, dev: !m.dev }))} aria-pressed={show.dev} title="Dev buys and sells">Dev{marks?.trades.length ? <small>{marks.trades.length}</small> : null}</button>
+          <button type="button" className={show.paid ? 'on' : ''} onClick={() => setShow((m) => ({ ...m, paid: !m.paid }))} aria-pressed={show.paid} title="When DEX Paid was approved" disabled={!marks?.paid}>Paid</button>
+          {marks?.x && <button type="button" className={show.x ? 'on' : ''} onClick={() => setShow((m) => ({ ...m, x: !m.x }))} aria-pressed={show.x} title="Posts on X with this contract address">X{marks.tweets.length ? <small>{marks.tweets.length}</small> : null}</button>}
+        </div>
         <div className="pc-right">
           <button type="button" onClick={snap} aria-label="Save chart image"><Camera aria-hidden /></button>
           <button type="button" onClick={() => setFull((x) => !x)} aria-label={full ? 'Exit full screen' : 'Full screen'}>{full ? <Minimize2 aria-hidden /> : <Maximize2 aria-hidden />}</button>
@@ -378,7 +500,7 @@ export default function ProChart({ chain, pool, token, sym, quote, quoteAddr, qu
         </div>
         <div className="pc-chart">
           <div className="pc-legend">
-            <b>{sym}/{unitLabel}</b> <span>{unit === 'mcap' ? '(Market cap)' : ''} · {iv === '1d' ? '1D' : iv} · {src ? `source: ${src.source}` : 'Quarn'}</span>{src?.degraded && <span className="pc-badge">data tertunda</span>}
+            <b>{sym}/{unitLabel}</b> <span>{unit === 'mcap' ? '(Market cap)' : ''} · {iv === '1d' ? '1D' : iv} · {src ? `source: ${src.source}` : 'Quarn'}</span>{src?.degraded && <span className="pc-badge" title="Some candles came from a slower or partial source">delayed data</span>}
             {last && <span className={chg >= 0 ? 'up' : 'down'}>O{f(last.o * mult)} H{f(last.h * mult)} L{f(last.l * mult)} C{f(last.c * mult)} {chg >= 0 ? '+' : ''}{chg.toFixed(2)}%</span>}
             {last && ind.has('vol') && <span className="pc-vol">Volume {f(last.v)}</span>}
             {active && <span className="pc-hint">{TOOLS.find((t) => t.k === tool)?.tip} · Esc to cancel</span>}
@@ -396,6 +518,12 @@ export default function ProChart({ chain, pool, token, sym, quote, quoteAddr, qu
             {draft && shape({ id: 'draft', type: tool, a: draft.a, b: draft.b }, true)}
             {measure && shape({ id: 'measure', type: 'measure', a: measure.a, b: measure.b })}
           </svg>
+          {pins.length > 0 && !active && (
+            <div className="pc-pins" style={{ width: PXW }}>
+              {pins.map(pinOf)}
+              {hovered && card(hovered)}
+            </div>
+          )}
           {status === 'loading…' ? (
             <div className="pc-skel" aria-label="Loading chart">
               {Array.from({ length: 36 }, (_, i) => <i key={i} style={{ height: `${28 + Math.abs(Math.sin(i * 1.7)) * 46}%`, animationDelay: `${(i % 12) * 60}ms` }} />)}

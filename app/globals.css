@@ -985,3 +985,46 @@ code, pre, kbd, samp, .codeblock, .code { font-family: var(--font-mono), "IBM Pl
   .cm.db .db-head > .cm-stats .cm-stat { display: block; }
   .cm.db .db-head > .cm-id { margin-right: auto; min-width: 0; }
 }
+
+/* chart markers (ProChart): dev buys/sells, DEX Paid, X posts. Pins sit over the candle; the card follows the hovered pin */
+.pc-pins { position: absolute; top: 0; left: 0; bottom: 0; z-index: 3; pointer-events: none; overflow: hidden; }
+.pc-pin { position: absolute; transform: translate(-50%, -50%); pointer-events: auto; display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; border: 1.5px solid rgba(255,255,255,.85); font: 700 10px/1 var(--sans); color: #fff; text-decoration: none; cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,.45); transition: transform .12s; overflow: hidden; background: #5A6072; }
+.pc-pin:hover, .pc-pin.open, .pc-pin:focus-visible { transform: translate(-50%, -50%) scale(1.18); z-index: 2; outline: none; }
+.pc-pin.d.sell { background: #E5484D; }
+.pc-pin.d.buy { background: #12A87A; }
+.pc-pin sup { position: absolute; right: -2px; top: -3px; font-size: 7px; }
+.pc-pin.paid { background: #F5A524; color: #1A1200; }
+.pc-pin.x { background: #0E0F14; }
+.pc-pin img { width: 100%; height: 100%; object-fit: cover; }
+.pc-pin.static { position: static; transform: none; flex: none; width: 28px; height: 28px; font-size: 12px; box-shadow: none; }
+.pc-pin.static.d { background: #3A3F52; }
+.pc-card { position: absolute; z-index: 4; width: 256px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--border-line); background: rgba(14,15,20,.97); box-shadow: 0 14px 36px rgba(0,0,0,.55); pointer-events: none; display: grid; gap: 8px; font-size: 12px; color: var(--text-soft); }
+.pc-card-h { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.pc-card-h > div { min-width: 0; display: grid; gap: 2px; }
+.pc-card-h b { color: var(--text-primary); font-size: 13px; }
+.pc-card-h small { color: var(--text-muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pc-card-trade { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px; border-radius: 8px; font-weight: 700; }
+.pc-card-trade.sell { background: rgba(229,72,77,.14); color: #FF7A7F; }
+.pc-card-trade.buy { background: rgba(18,168,122,.14); color: #2FE3AC; }
+.pc-card-trade b { font-size: 16px; }
+.pc-card-meta { display: flex; justify-content: space-between; gap: 8px; color: var(--text-muted); font-size: 11px; }
+.pc-card-stats { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; padding-top: 6px; border-top: 1px solid var(--border-hair); }
+.pc-card-stats b { color: var(--text-primary); text-align: right; }
+.pc-card-stats b.up { color: #2FE3AC; } .pc-card-stats b.down { color: #FF7A7F; }
+.pc-card-note { color: var(--text-muted); font-size: 10px; line-height: 1.35; }
+.pc-card-text { margin: 0; color: var(--text-primary); line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 120px; overflow: hidden; }
+.pc-marks small { margin-left: 3px; color: var(--text-muted); font-size: 9px; }
+
+/* one-click quick check on launch rows (QuickCheck.tsx) */
+.qc { position: relative; margin-left: auto; display: inline-flex; }
+.qc-btn { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 8px; border-radius: 999px; border: 1px solid rgba(156,123,255,.45); background: rgba(156,123,255,.12); color: #C9B8FF; font: 700 10px/1 var(--sans); cursor: pointer; white-space: nowrap; }
+.qc-btn:hover, .qc-btn:focus-visible { background: rgba(156,123,255,.22); outline: none; }
+.qc-btn svg { width: 12px; height: 12px; }
+.qc-btn.v-go { border-color: rgba(47,227,172,.5); background: rgba(47,227,172,.14); color: #2FE3AC; }
+.qc-btn.v-caution { border-color: rgba(255,170,70,.5); background: rgba(255,170,70,.14); color: #FFAA46; }
+.qc-btn.v-no { border-color: rgba(255,92,108,.55); background: rgba(255,92,108,.16); color: #FF6B78; }
+.qc-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 40; width: 240px; display: grid; gap: 6px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border-line); background: var(--bg-elevated, #14151B); box-shadow: 0 12px 30px rgba(0,0,0,.5); font: 500 11.5px/1.4 var(--sans); color: var(--text-soft); text-align: left; white-space: normal; }
+.qc-pop b { font-size: 12px; }
+.qc-pop b.v-go { color: #2FE3AC; } .qc-pop b.v-caution { color: #FFAA46; } .qc-pop b.v-no { color: #FF6B78; }
+.qc-pop ul { margin: 0; padding-left: 16px; display: grid; gap: 3px; }
+.qc-note { color: var(--text-muted); font-size: 11px; }

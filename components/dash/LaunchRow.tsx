@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { Check, ChefHat, Copy, Crosshair, Crown, Globe, Plus, Send } from 'lucide-react';
+import QuickCheck from './QuickCheck';
 
 export type Pad = { name: string; short: string; color: string; icon: string | null };
 export type Row = {
@@ -10,6 +11,10 @@ export type Row = {
   progress?: number | null; stage?: 'new' | 'stretch' | 'migrated' | null;
   taxPct?: number | null;
   creator?: string | null;
+  /** false: no bonding curve, progress is the way to a $40k market cap */
+  curve?: boolean;
+  /** "Good to know" facts from the launchpad's own data */
+  know?: { key: string; label: string; tip: string; warn?: boolean }[];
 };
 export type Facts = { holders: number; top10: number | null; dev: number | null; snipers: number | null; snipersCount: number; paid: boolean };
 const p = (v: number | null) => (v == null ? '—' : v >= 10 ? `${Math.round(v)}%` : `${v.toFixed(v >= 1 ? 1 : 2)}%`);
@@ -85,7 +90,8 @@ export default function LaunchRow({ r, onPick, onFacts, noFacts }: { r: Row; onP
           {r.name && r.name.toLowerCase() !== r.symbol.toLowerCase() && <em>{r.name}</em>}
         </span>
         <span className="lr-meta">
-          <span className="lr-age" title="Token age">{age(r.bornAt)}</span>
+          {/* fresh launches stand out; past 5 hours the age goes grey */}
+          <span className={`lr-age ${r.bornAt && Date.now() - r.bornAt > 5 * 3_600_000 ? 'old' : ''}`} title="Token age">{age(r.bornAt)}</span>
           <button type="button" className={`lr-ca ${copied ? 'ok' : ''}`} onClick={copyCa} onKeyDown={(e) => e.stopPropagation()} aria-label={copied ? 'Contract address copied' : `Copy contract address ${r.token}`} title={copied ? 'Copied' : `Copy CA · ${r.token.slice(0, 6)}…${r.token.slice(-4)}`}>
             {copied ? <Check aria-hidden /> : <Copy aria-hidden />}<span>{copied ? 'Copied' : 'CA'}</span>
           </button>
@@ -95,12 +101,17 @@ export default function LaunchRow({ r, onPick, onFacts, noFacts }: { r: Row; onP
           {r.taxPct != null && <span className={`lr-tax ${r.taxPct >= 5 ? 'hi' : ''}`} title="Fee on every buy and sell, set by the creator">Tax {r.taxPct}%</span>}
           {r.pad && <span className="lr-padname">{r.pad.name}</span>}
         </span>
+        {!!r.know?.length && (
+          <span className="lr-know" aria-label="Good to know">
+            {r.know.map((k) => <span key={k.key} className={`lr-k ${k.key} ${k.warn ? 'warn' : ''}`} title={k.tip}>{k.warn && <i aria-hidden />}{k.label}</span>)}
+          </span>
+        )}
       </span>
       <span className="lr-side">
         <span className="lr-num">{r.mcap != null ? <><small>MC</small> {usd(r.mcap)}</> : <><small>Liq</small> {usd(r.liq)}</>}</span>
         {r.holders != null && <span className="lr-sub">{r.holders} holders</span>}
         {r.stage === 'migrated' ? <span className="lr-mig">Migrated</span>
-          : r.progress != null ? <span className={`lr-prog ${r.stage ?? ''}`}><i style={{ width: `${Math.min(100, r.progress)}%` }} /><span>{r.progress.toFixed(0)}%</span></span>
+          : r.progress != null ? <span className={`lr-prog ${r.stage ?? ''}`} title={r.curve === false ? `${r.progress.toFixed(0)}% of the way to a $40K market cap (counts as migrated)` : `${r.progress.toFixed(0)}% of the bonding curve filled`}><i style={{ width: `${Math.min(100, r.progress)}%` }} /><span>{r.progress.toFixed(0)}%</span></span>
           : <Plus className="lr-plus" aria-hidden />}
       </span>
       {!noFacts && <span className="lr-facts">
@@ -110,6 +121,7 @@ export default function LaunchRow({ r, onPick, onFacts, noFacts }: { r: Row; onP
             <span className={facts.snipers != null && facts.snipers >= 5 ? 'warn' : ''} title={`${facts.snipersCount} first-block buyers still hold`}><Crosshair aria-hidden />{p(facts.snipers)}</span>
             <span className={facts.paid ? 'ok' : 'off'} title={facts.paid ? 'Paid DexScreener profile' : 'No paid DexScreener profile'}><img className="lr-ds" src="/api/quarn/img?u=https%3A%2F%2Fdexscreener.com%2Ffavicon.png" alt="" width={12} height={12} />{facts.paid ? 'Paid' : 'Unpaid'}</span>
           </> : <span className="lr-fload" aria-label="Loading token facts" />}
+          <QuickCheck token={r.token} compact />
         </span>}
     </li>
   );

@@ -1,7 +1,7 @@
 'use client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { BarChart3, Bell, BellOff, Search, Settings, BookOpen, Check, Copy, ExternalLink, Gauge, KeyRound, Loader2, LogOut, Plus, RefreshCw, ShieldAlert, X } from 'lucide-react';
+import { BarChart3, Bell, BellOff, Search, Settings, BookOpen, Check, ChevronDown, Copy, ExternalLink, Gauge, KeyRound, Layers, Loader2, LogOut, Plus, RefreshCw, ShieldAlert, X } from 'lucide-react';
 import { Mark } from '../Logo';
 import Badge, { labelTone } from '../ui/Badge';
 import BrandLogo from '../BrandLogos';
@@ -22,6 +22,12 @@ type Row = { signal: string; raw: number | null; score: number | null; weight: n
 type Rating = { address: string; symbol: string | null; score: number | null; label: string | null; confidence: number; flags: string[]; breakdown: Row[]; missingSignals: string[]; evaluatedAt: string };
 type Market = { symbol: string; name: string; priceUsd: number | null; liquidityUsd: number | null; volume24h: number | null; change24h: number | null; marketCap: number | null; quote: string; dex: string; pair: string; image: string | null };
 type Approval = { token: string; symbol: string | null; spender: string; spenderLabel: string | null; allowance: string; unlimited: boolean; risk: 'high' | 'medium' | 'low'; reasons: string[] };
+type Hold = { token: string; symbol: string | null; amount: number | null; priceUsd?: number | null; valueUsd?: number | null; change24h?: number | null; image?: string | null; score?: number | null; label?: string | null };
+/** a position worth less than a cent (or with no market at all) is folded away: airdropped spam lands here */
+const isDust = (h: Hold) => h.valueUsd == null || h.valueUsd < 0.01;
+/** native HYPE row key, and wrapped HYPE whose market price values it */
+const NATIVE = 'native';
+const WHYPE = '0xba876237b0f021a6c6d852d6c26e107997cc5e81';
 type Tx = { chainId: number; from: string; to: string; data: string; value: string; description: string; simulation: { ok: boolean; error?: string } };
 type GateItem = Tx & { id: string; state: 'waiting' | 'signing' | 'sent' | 'declined' | 'failed'; hash?: string; note?: string };
 type Tax = { buyTax: number | null; sellTax: number | null; samples: { taxedBuys: number; taxedSells: number; untaxedBuys: number; untaxedSells: number } };
@@ -80,7 +86,11 @@ export default function Dashboard() {
   const [add, setAdd] = useState('');
   const [addErr, setAddErr] = useState<string | null>(null);
   const [tab, setTab] = useState<'trades' | 'traders' | 'signals' | 'flags' | 'checks'>('trades');
-  const [appr, setAppr] = useState<{ rows?: Approval[]; loading?: boolean; retry?: boolean; error?: string }>({});
+  const [appr, setAppr] = useState<{ rows?: Approval[]; complete?: boolean; checked?: number; loading?: boolean; retry?: boolean; error?: string }>({});
+  // the signed-in wallet: what it holds (valued, the largest ones scored) and the approvals it has given
+  const [hold, setHold] = useState<{ rows?: Hold[]; complete?: boolean; loading?: boolean; error?: string }>({});
+  const [wtab, setWtab] = useState<'holdings' | 'approvals'>('holdings');
+  const [showDust, setShowDust] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [gate, setGate] = useState<GateItem[]>([]);
   const [rules, setRules] = useState(DEFAULT_RULES);
@@ -111,13 +121,23 @@ export default function Dashboard() {
   const [live, setLive] = useState<{ addr?: string; candles?: Candle[]; trades?: Trade[]; quote?: string; pool?: string; error?: string; at?: number }>({});
   const [fresh, setFresh] = useState<Set<string>>(new Set());
   const [pools, setPools] = useState<NewPool[] | null>(null);
-  type Launch = { pad: Pad | null; website: string | null; x: string | null; telegram: string | null; address: string; name: string; symbol: string; image: string | null; stage: string; progress: number; marketCapUsd: number | null; volume24hUsd: number | null; holders: number | null; launchedAt: number | null; graduatedAt: number | null; taxPct: number | null; creator: string | null };
+  type Launch = { pad: Pad | null; website: string | null; x: string | null; telegram: string | null; address: string; name: string; symbol: string; image: string | null; stage: string; progress: number | null; marketCapUsd: number | null; volume24hUsd: number | null; holders: number | null; launchedAt: number | null; graduatedAt: number | null; taxPct: number | null; creator: string | null; curve?: boolean; know?: { key: string; label: string; tip: string; warn?: boolean }[] };
   const [launches, setLaunches] = useState<{ new: Launch[]; stretch: Launch[]; migrated: Launch[] } | null>(null);
   const [ltab, setLtab] = useState<'new' | 'stretch' | 'migrated' | 'pairs'>('new');
   const [launchErr, setLaunchErr] = useState<string | null>(null);
   // BasedBot-style filters for the launch lists; facts arrive per row
   const [lf, setLf] = useState<{ maxTax: number | null; minHolders: number; paid: boolean; safe: boolean; pad: string | null }>({ maxTax: null, minHolders: 0, paid: false, safe: false, pad: null });
   const [lfOpen, setLfOpen] = useState(false);
+  // launchpad picker: a dropdown, closed by a click outside it or Escape
+  const [padOpen, setPadOpen] = useState(false);
+  const padRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!padOpen) return;
+    const out = (e: MouseEvent) => { if (!padRef.current?.contains(e.target as Node)) setPadOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setPadOpen(false); };
+    document.addEventListener('mousedown', out); document.addEventListener('keydown', esc);
+    return () => { document.removeEventListener('mousedown', out); document.removeEventListener('keydown', esc); };
+  }, [padOpen]);
   const rootRef = useRef<HTMLDivElement>(null);
   const facts = useRef<Record<string, Facts>>({});
   const [, factsTick] = useState(0);
@@ -169,8 +189,8 @@ export default function Dashboard() {
     const prev = seenStage.current;
     seenStage.current = now;
     if (!prev) return;
-    for (const l of launches.stretch) if (!prev.stretch.has(l.address)) notify(`${l.symbol} is in stretch`, `${l.progress.toFixed(0)}% to graduation · mc $${num(l.marketCapUsd ?? 0)} on ${brand.chain}`, `stretch-${l.address}`);
-    for (const l of launches.migrated) if (!prev.migrated.has(l.address)) notify(`${l.symbol} migrated`, `Graduated to a full pool on ${brand.chain}.`, `migrated-${l.address}`);
+    for (const l of launches.stretch) if (!prev.stretch.has(l.address)) notify(`${l.symbol} is in stretch`, `${(l.progress ?? 0).toFixed(0)}% to graduation · mc $${num(l.marketCapUsd ?? 0)} on ${brand.chain}`, `stretch-${l.address}`);
+    for (const l of launches.migrated) if (!prev.migrated.has(l.address)) notify(`${l.symbol} migrated`, l.curve === false ? `Passed a $40K market cap on ${l.pad?.name ?? brand.chain}.` : `Graduated to a full pool on ${brand.chain}.`, `migrated-${l.address}`);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [launches]);
 
@@ -210,6 +230,21 @@ export default function Dashboard() {
     return r;
   }, []);
   useEffect(() => { if (ready) for (const a of watch) if (!toks[a]) load(a); }, [ready, watch, toks, load]);
+  // a scan that failed (API restart, busy RPC) is retried every 20 s, up to 6 times, instead of showing "—" until a manual rescan
+  const toksRef = useRef(toks); toksRef.current = toks;
+  const retries = useRef<Record<string, number>>({});
+  useEffect(() => {
+    if (!ready) return;
+    const id = setInterval(() => {
+      for (const a of watch) {
+        const t = toksRef.current[a];
+        if (!t || t.loading || t.rating || !t.error) continue;
+        const n = retries.current[a] ?? 0;
+        if (n < 6) { retries.current[a] = n + 1; void load(a); }
+      }
+    }, 20_000);
+    return () => clearInterval(id);
+  }, [ready, watch, load]);
 
   // ── history for the selected token ──
   const loadHist = useCallback(async () => {
@@ -223,15 +258,40 @@ export default function Dashboard() {
     if (!me) return;
     setAppr({ loading: true }); setPicked(new Set());
     // the public Elysium RPC rate-limits now and then: retry twice before showing an error
-    let r = await tool<{ approvals: Approval[] }>('quarn_wallet_approvals', { wallet: me });
-    for (let i = 1; i <= 2 && !r.data && /RPC|rate|busy|limit|UNAVAILABLE|reachable/i.test(`${r.error?.code} ${r.error?.message}`); i++) {
+    type Scan = { approvals: Approval[]; complete?: boolean; pairsChecked?: number };
+    let r = await tool<Scan>('quarn_wallet_approvals', { wallet: me });
+    for (let i = 1; i <= 2 && !r.data && /RPC|rate|busy|limit|UNAVAILABLE|reachable|TIMEOUT/i.test(`${r.error?.code} ${r.error?.message}`); i++) {
       setAppr({ loading: true, retry: true });
       await new Promise((s) => setTimeout(s, 3000 * i));
-      r = await tool<{ approvals: Approval[] }>('quarn_wallet_approvals', { wallet: me });
+      r = await tool<Scan>('quarn_wallet_approvals', { wallet: me });
     }
-    setAppr(r.data ? { rows: r.data.approvals } : { error: r.error?.message ?? 'Could not read approvals' });
+    setAppr(r.data ? { rows: r.data.approvals, complete: r.data.complete, checked: r.data.pairsChecked } : { error: r.error?.message ?? 'Could not read approvals' });
   }, [me]);
   useEffect(() => { loadApprovals(); }, [loadApprovals]);
+
+  const loadHoldings = useCallback(async () => {
+    if (!me) return;
+    setHold({ loading: true }); setShowDust(false);
+    const r = await tool<{ holdings: { token: string; symbol: string | null; amount: number | null }[]; complete?: boolean }>('quarn_wallet_holdings', { wallet: me });
+    if (!r.data) { setHold({ error: r.error?.message ?? 'Could not read holdings' }); return; }
+    let rows: Hold[] = r.data.holdings.map((h) => ({ token: h.token, symbol: h.symbol, amount: h.amount }));
+    // native HYPE (the gas coin) has no Transfer logs: read its balance and price it as WHYPE
+    const nat = await q<{ amount: number }>(`/native?address=${me}`);
+    if (nat.data && nat.data.amount > 0) rows.unshift({ token: NATIVE, symbol: 'HYPE', amount: nat.data.amount });
+    const priced = [...new Set([WHYPE, ...rows.filter((x) => x.token !== NATIVE).map((x) => x.token)])].slice(0, 90);
+    const p = await q<Record<string, { priceUsd: number | null; change24h: number | null; image: string | null }>>(`/tokprices?tokens=${priced.join(',')}`);
+    rows = rows.map((x) => {
+      const pr = p.data?.[x.token === NATIVE ? WHYPE : x.token];
+      return { ...x, priceUsd: pr?.priceUsd ?? null, change24h: pr?.change24h ?? null, image: pr?.image ?? LOGOS[x.token] ?? null, valueUsd: pr?.priceUsd != null && x.amount != null ? pr.priceUsd * x.amount : null };
+    }).sort((a, b) => (b.valueUsd ?? -1) - (a.valueUsd ?? -1));
+    setHold({ rows, complete: r.data.complete });
+    // Quarn score for the five largest positions, one after another (each is cached on the server)
+    for (const x of rows.filter((y) => !isDust(y) && y.token !== NATIVE).slice(0, 5)) {
+      const s = await tool<Rating>('quarn_scan_token', { address: x.token });
+      if (s.data) setHold((h) => ({ ...h, rows: h.rows?.map((y) => (y.token === x.token ? { ...y, score: s.data!.score, label: s.data!.label } : y)) }));
+    }
+  }, [me]);
+  useEffect(() => { loadHoldings(); }, [loadHoldings]);
 
   const cur = toks[sel];
   const rating = cur?.rating ?? null;
@@ -366,6 +426,10 @@ export default function Dashboard() {
     { k: '24h', v: market?.change24h === null || market?.change24h === undefined ? '—' : `${market.change24h > 0 ? '+' : ''}${market.change24h.toFixed(1)}%` },
   ], [rating, market, cur?.tax, pads, sel]);
 
+  // launchpads that have rows in the launch feed (the rest only appear under Pairs)
+  const feedPads = useMemo(() => [...new Set([...(launches?.new ?? []), ...(launches?.stretch ?? []), ...(launches?.migrated ?? [])].map((l) => padName(l.pad)))],
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  [launches]);
   // every launchpad present in the data gets a chip, unknown ones included, so no runner is filtered out by default
   const padsSeen = useMemo(() => {
     const m = new Map<string, [string, Pad | null, number]>();
@@ -595,8 +659,55 @@ export default function Dashboard() {
             )}
           </div>
           <div className="cm-pane db-scroll">
-            <div className="cm-tabs"><span className="on">My approvals</span><button type="button" className="db-mini" onClick={loadApprovals} disabled={appr.loading} aria-label="Reload approvals"><RefreshCw aria-hidden /></button></div>
-            {appr.loading ? <p className="db-empty">{appr.retry ? 'The Elysium RPC is busy, retrying…' : `Reading approvals for ${me ? short(me) : 'your wallet'} on ${brand.chain}…`}</p>
+            <div className="db-wtabs">
+              <div className="db-ltabs" role="tablist" aria-label="My wallet">
+                <button type="button" role="tab" aria-selected={wtab === 'holdings'} className={wtab === 'holdings' ? 'on' : ''} onClick={() => setWtab('holdings')}>Holdings{hold.rows && <span>{hold.rows.filter((h) => !isDust(h)).length}</span>}</button>
+                <button type="button" role="tab" aria-selected={wtab === 'approvals'} className={wtab === 'approvals' ? 'on' : ''} onClick={() => setWtab('approvals')}>
+                  Approvals{appr.rows && <span className={appr.rows.some((a) => a.risk === 'high') ? 'bad' : ''}>{appr.rows.length}</span>}
+                </button>
+              </div>
+              <button type="button" className="db-mini" onClick={wtab === 'holdings' ? loadHoldings : loadApprovals} disabled={wtab === 'holdings' ? hold.loading : appr.loading} aria-label={wtab === 'holdings' ? 'Reload holdings' : 'Reload approvals'}><RefreshCw aria-hidden /></button>
+            </div>
+            {wtab === 'holdings' ? (
+              hold.loading ? <p className="db-empty">Reading every token {me ? short(me) : 'your wallet'} holds on {brand.chain}…</p>
+              : hold.error ? (
+                <div className="db-empty">
+                  <p className="err">Couldn&apos;t read holdings for {me ? short(me) : 'your wallet'}: {hold.error}.</p>
+                  <button type="button" className="db-act" onClick={loadHoldings}>Try again</button>
+                </div>
+              )
+              : !hold.rows?.length ? (
+                <div className="db-empty">
+                  <p>{me ? short(me) : 'This wallet'} holds no tokens on {brand.chain} yet.</p>
+                  <p className="db-hint">Bridge HYPE or buy a token and it shows up here, valued in USD with its Quarn score.</p>
+                </div>
+              )
+              : (() => {
+                const main = hold.rows.filter((h) => !isDust(h));
+                const dust = hold.rows.length - main.length;
+                const total = main.reduce((s, h) => s + (h.valueUsd ?? 0), 0);
+                const shown = showDust ? hold.rows : main;
+                return (
+                  <div className="db-hold">
+                    <div className="db-hold-sum"><span>Wallet value</span><b>{usd(total)}</b><small>{main.length} token{main.length === 1 ? '' : 's'}</small></div>
+                    <ul>
+                      {shown.map((h) => (
+                        <li key={h.token}>
+                          <button type="button" disabled={h.token === NATIVE} onClick={() => { setWatch((w) => (w.includes(h.token) ? w : [h.token, ...w].slice(0, 20))); setSel(h.token); }} title={h.token === NATIVE ? 'Native HYPE, the gas coin on Elysium' : `Open ${h.symbol ?? h.token} in the dashboard`}>
+                            <span className="av" style={h.image ? undefined : { background: gradOf(h.token) }}>{h.image ? <img src={h.image} alt="" /> : (h.symbol ?? '?').slice(0, 2)}</span>
+                            <span className="nm"><b>{h.symbol ?? short(h.token)}</b><small>{h.amount == null ? '—' : num(h.amount)}{h.priceUsd != null ? ` · ${usd(h.priceUsd)}` : ''}</small></span>
+                            <span className="sc">{h.label ? <Badge size="sm" tone={labelTone(h.label)}>{h.score ?? '—'}</Badge> : null}</span>
+                            <span className="vl"><b>{h.valueUsd == null ? '—' : usd(h.valueUsd)}</b>{h.change24h != null && <small className={h.change24h >= 0 ? 'up' : 'dn'}>{h.change24h >= 0 ? '+' : ''}{h.change24h.toFixed(1)}%</small>}</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                    {dust > 0 && <button type="button" className="db-hold-more" onClick={() => setShowDust((v) => !v)}>{showDust ? 'Hide' : 'Show'} {dust} token{dust === 1 ? '' : 's'} with no market or under $0.01</button>}
+                    <p className="db-hint">{hold.complete === true ? 'Every token this wallet ever received, checked for a balance now.' : hold.complete === false ? 'This wallet received too many tokens to read all at once: recent ones only.' : 'Tokens this wallet received recently.'} Scores for the five largest; click one to open it.</p>
+                  </div>
+                );
+              })()
+            ) : appr.loading ? <p className="db-empty">{appr.retry ? 'The Elysium RPC is busy, retrying…' : `Reading every approval ${me ? short(me) : 'your wallet'} has given on ${brand.chain}…`}</p>
               : appr.error ? (
                 <div className="db-empty">
                   <p className="err">Couldn&apos;t read approvals for {me ? short(me) : 'your wallet'}: {appr.error}.</p>
@@ -604,7 +715,19 @@ export default function Dashboard() {
                   <button type="button" className="db-act" onClick={loadApprovals}>Try again</button>
                 </div>
               )
-              : !appr.rows?.length ? <p className="db-empty">No live approvals found for {me ? short(me) : 'your wallet'} in the recent window.</p>
+              : !appr.rows?.length ? (
+                <div className="db-empty">
+                  <p className="ok-line"><Check aria-hidden /> Nothing to revoke.</p>
+                  <p>{appr.complete === false
+                    ? `No live approval among the ${appr.checked ?? 0} most recent ones from ${me ? short(me) : 'this wallet'}. It has given too many to read them all at once, so older ones were not checked.`
+                    : appr.complete !== true
+                      ? `No live approval from ${me ? short(me) : 'this wallet'} in recent blocks.`
+                      : appr.checked
+                        ? `${me ? short(me) : 'This wallet'} has given ${appr.checked} approval${appr.checked === 1 ? '' : 's'} on ${brand.chain} over its whole history, and every one is used up or already revoked.`
+                        : `${me ? short(me) : 'This wallet'} has never approved a contract to spend its tokens on ${brand.chain}.`}</p>
+                  <p className="db-hint">When a dapp asks to spend your tokens, the approval shows up here with its risk, and you can revoke it in one transaction you sign yourself.</p>
+                </div>
+              )
               : (
                 <div className="cm-table">
                   <div className="cm-row cm-ap db-ap th"><span /><span>Spender</span><span>Token</span><span>Amount</span><span className="r">Risk</span></div>
@@ -619,6 +742,7 @@ export default function Dashboard() {
                     );
                   })}
                   <button type="button" className="db-act" disabled={!picked.size} onClick={prepareRevoke}>Prepare revoke{picked.size ? ` (${picked.size})` : ''}</button>
+                  <p className="db-hint">{appr.complete === true ? `Checked all ${appr.checked} approvals this wallet has given, live ones listed.` : appr.complete === false ? `Checked the ${appr.checked} most recent approvals; this wallet has too many to read all at once.` : 'Live approvals from recent blocks.'}</p>
                 </div>
               )}
           </div>
@@ -628,20 +752,45 @@ export default function Dashboard() {
       <aside className="cm-right db-scroll" aria-label="Rules, signals and approvals waiting for you">
         <TokenPanel m={market as MarketFull | null} sym={sym} />
         <div className="cm-box">
-          <div className="cm-box-h"><span><span className="db-live"><i /></span> Launches on {brand.chain}</span><span className="db-hint">live · Montra</span></div>
+          <div className="cm-box-h"><span><span className="db-live"><i /></span> Launches on {brand.chain}</span><span className="db-hint">live · {feedPads.length} launchpads</span></div>
           <div className="db-lfbar">
             <button type="button" className={lfCount ? 'on' : ''} onClick={() => setLfOpen((o) => !o)} aria-expanded={lfOpen}>Filters{lfCount ? ` · ${lfCount}` : ''}</button>
             <button type="button" className={`db-paidchip ${lf.paid ? 'on' : ''}`} onClick={() => setLf((x) => ({ ...x, paid: !x.paid }))} aria-pressed={lf.paid} title="Only tokens with a paid DexScreener profile"><img src="/api/quarn/img?u=https%3A%2F%2Fdexscreener.com%2Ffavicon.png" alt="" width={12} height={12} />DEX Paid</button>
             {lfCount > 0 && <button type="button" onClick={() => setLf({ maxTax: null, minHolders: 0, paid: false, safe: false, pad: null })}>Clear</button>}
           </div>
-          <div className="db-padbar" role="group" aria-label="Filter by launchpad">
-            <button type="button" className={!lf.pad ? 'on' : ''} onClick={() => setLf((x) => ({ ...x, pad: null }))}>All launchpads</button>
-            {padsSeen.map(([name, pad, n]) => (
-              <button type="button" key={name} className={lf.pad === name ? 'on' : ''} onClick={() => { setLf((x) => ({ ...x, pad: x.pad === name ? null : name })); if (name !== 'Montra' && lf.pad !== name) setLtab('pairs'); }} title={`${n} on ${name}`} aria-pressed={lf.pad === name}>
-                {pad?.icon ? <img src={pad.icon} alt="" width={12} height={12} /> : <i style={{ background: pad?.color ?? '#8A8FA0' }}>{pad?.short ?? '?'}</i>}{name}<small>{n}</small>
-              </button>
-            ))}
-          </div>
+          {(() => {
+            const padIcon = (pad: Pad | null) => (pad?.icon ? <img src={pad.icon} alt="" width={14} height={14} /> : <i style={{ background: pad?.color ?? '#8A8FA0' }}>{pad?.short ?? '?'}</i>);
+            const cur = lf.pad ? padsSeen.find(([n]) => n === lf.pad) : null;
+            const total = padsSeen.reduce((s, [, , n]) => s + n, 0);
+            const choose = (name: string | null) => {
+              setPadOpen(false);
+              setLf((x) => ({ ...x, pad: name }));
+              if (!name) return;
+              // launchpads in the launch feed stay on it; any other (a DEX, a wallet deploy) only has pairs
+              if (!feedPads.includes(name)) setLtab('pairs'); else if (ltab === 'pairs') setLtab('new');
+            };
+            const item = (name: string | null, pad: Pad | null, n: number, group?: string) => (
+              <li key={name ?? '*'} role="option" aria-selected={lf.pad === name}>
+                <button type="button" className={lf.pad === name ? 'on' : ''} onClick={() => choose(name)}>
+                  {name ? padIcon(pad) : <Layers aria-hidden />}<span>{name ?? 'All launchpads'}</span>
+                  {group && <em>{group}</em>}<small>{n}</small>{lf.pad === name && <Check className="ck" aria-hidden />}
+                </button>
+              </li>
+            );
+            return (
+              <div className="db-padsel" ref={padRef}>
+                <button type="button" className={`db-padsel-btn ${lf.pad ? 'on' : ''}`} onClick={() => setPadOpen((o) => !o)} aria-haspopup="listbox" aria-expanded={padOpen} aria-label="Choose a launchpad">
+                  {cur ? padIcon(cur[1]) : <Layers aria-hidden />}<span>{cur ? cur[0] : 'All launchpads'}</span><small>{cur ? cur[2] : total}</small><ChevronDown className="cv" aria-hidden />
+                </button>
+                {padOpen && (
+                  <ul className="db-padsel-menu" role="listbox" aria-label="Launchpads">
+                    {item(null, null, total)}
+                    {padsSeen.map(([name, pad, n]) => item(name, pad, n, feedPads.includes(name) ? undefined : 'pairs'))}
+                  </ul>
+                )}
+              </div>
+            );
+          })()}
           {lfOpen && (
             <div className="db-lf">
               <label>Max tax
@@ -680,7 +829,7 @@ export default function Dashboard() {
             return (
               <ul className="lr-list">
                 {rows.slice(0, 10).map((l) => (
-                  <LaunchRow key={l.address} onPick={() => pick(l.address)} onFacts={onFacts(l.address)} r={{ token: l.address, symbol: l.symbol, name: l.name, image: l.image, pad: l.pad, website: l.website, x: l.x, telegram: l.telegram, bornAt: l.launchedAt, mcap: l.marketCapUsd, holders: l.holders, taxPct: l.taxPct, creator: l.creator, progress: ltab === 'migrated' ? null : l.progress, stage: ltab }} />
+                  <LaunchRow key={l.address} onPick={() => pick(l.address)} onFacts={onFacts(l.address)} r={{ token: l.address, symbol: l.symbol, name: l.name, image: l.image, pad: l.pad, website: l.website, x: l.x, telegram: l.telegram, bornAt: l.launchedAt, mcap: l.marketCapUsd, holders: l.holders, taxPct: l.taxPct, creator: l.creator, progress: ltab === 'migrated' ? null : l.progress, stage: ltab, curve: l.curve !== false, know: l.know }} />
                 ))}
               </ul>
             );
