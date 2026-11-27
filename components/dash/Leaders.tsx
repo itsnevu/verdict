@@ -6,7 +6,7 @@ import { EXPLORER } from '@/lib/wallet';
 import type { Leaders as L, Leader, Win } from '@/lib/leaders';
 
 const WINS: Win[] = ['1h', '6h', '24h', '7d'];
-type Sort = 'volume' | 'net' | 'trades';
+type Sort = 'volume' | 'pnl' | 'trades';
 const money = (n: number) => { const a = Math.abs(n); const s = a >= 1e6 ? `${(a / 1e6).toFixed(2)}M` : a >= 1e3 ? `${(a / 1e3).toFixed(1)}K` : a >= 1 ? a.toFixed(0) : a.toFixed(2); return `${n < 0 ? '-' : ''}$${s}`; };
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 const ago = (ts: number) => { const s = Date.now() / 1000 - ts; return s < 60 ? 'now' : s < 3600 ? `${Math.round(s / 60)}m` : s < 86400 ? `${Math.round(s / 3600)}h` : `${Math.round(s / 86400)}d`; };
@@ -24,7 +24,7 @@ export default function Leaders({ me }: { me?: string | null }) {
   }, [win]);
   useEffect(() => { setD(null); void load(); const id = setInterval(() => { if (document.visibilityState !== 'hidden') void load(); }, 30_000); return () => clearInterval(id); }, [load]);
 
-  const rows = [...(d?.rows ?? [])].sort((a: Leader, b: Leader) => (sort === 'net' ? b.netUsd - a.netUsd : sort === 'trades' ? b.trades - a.trades : b.volumeUsd - a.volumeUsd));
+  const rows = [...(d?.rows ?? [])].sort((a: Leader, b: Leader) => (sort === 'pnl' ? b.pnlUsd - a.pnlUsd : sort === 'trades' ? b.trades - a.trades : b.volumeUsd - a.volumeUsd));
   const pending = d && d.swaps > d.withTrader ? Math.round(((d.swaps - d.withTrader) / d.swaps) * 100) : 0;
   const copy = (w: string) => { navigator.clipboard?.writeText(w); setCopied(w); setTimeout(() => setCopied(null), 1200); };
 
@@ -35,14 +35,14 @@ export default function Leaders({ me }: { me?: string | null }) {
           {WINS.map((w) => <button key={w} type="button" role="tab" aria-selected={win === w} className={win === w ? 'on' : ''} onClick={() => setWin(w)}>{w}</button>)}
         </div>
         <div className="ld-seg" role="tablist" aria-label="Sort by">
-          {(['volume', 'net', 'trades'] as Sort[]).map((s) => <button key={s} type="button" role="tab" aria-selected={sort === s} className={sort === s ? 'on' : ''} onClick={() => setSort(s)}>{s === 'net' ? 'Net flow' : s[0]!.toUpperCase() + s.slice(1)}</button>)}
+          {(['volume', 'pnl', 'trades'] as Sort[]).map((s) => <button key={s} type="button" role="tab" aria-selected={sort === s} className={sort === s ? 'on' : ''} onClick={() => setSort(s)}>{s === 'pnl' ? 'PnL' : s[0]!.toUpperCase() + s.slice(1)}</button>)}
         </div>
       </div>
       {err && <p className="db-empty err">{err}</p>}
       {!d && !err && <p className="db-empty">Loading traders…</p>}
       {d && (
         <>
-          <div className="ld-row ld-head" aria-hidden><span>#</span><span>Wallet</span><span>Volume</span><span>Net flow</span><span>Trades</span></div>
+          <div className="ld-row ld-head" aria-hidden><span>#</span><span>Wallet</span><span>Volume</span><span>PnL</span><span>Trades</span></div>
           <ol className="ld-list">
             {rows.length ? rows.map((r, i) => (
               <li key={r.wallet} className={`ld-row ${me && me.toLowerCase() === r.wallet ? 'me' : ''}`}>
@@ -53,13 +53,13 @@ export default function Leaders({ me }: { me?: string | null }) {
                   <small>{r.tokens} token{r.tokens === 1 ? '' : 's'} · {ago(r.lastTs)}{me && me.toLowerCase() === r.wallet ? ' · you' : ''}</small>
                 </span>
                 <span className="ld-n">{money(r.volumeUsd)}</span>
-                <span className={`ld-n ${r.netUsd >= 0 ? 'up' : 'down'}`} title={`Sold ${money(r.soldUsd)} · bought ${money(r.boughtUsd)}`}>{r.netUsd >= 0 ? '+' : ''}{money(r.netUsd)}</span>
+                <span className={`ld-n ${r.pnlUsd >= 0 ? 'up' : 'down'}`} title={`Sold ${money(r.soldUsd)} · bought ${money(r.boughtUsd)} · still holds ${money(r.heldUsd)}`}>{r.pnlUsd >= 0 ? '+' : ''}{money(r.pnlUsd)}{r.heldUsd >= 1 ? <small>{money(r.heldUsd)} held</small> : null}</span>
                 <span className="ld-n">{r.trades}<small>{r.buys}B/{r.sells}S</small></span>
               </li>
             )) : <p className="db-empty">No trades in this window yet.</p>}
           </ol>
           <p className="ld-note">
-            Net flow = sold minus bought, in USD at today&apos;s HYPE price. Tokens still held are not counted, so it is not PnL.
+            PnL = sold − bought + tokens still held at the pool&apos;s last price, in USD at today&apos;s HYPE price. Tokens bought before the window have no known cost, so longer windows are more exact.
             {' '}From Quarn&apos;s own index of {d.swaps.toLocaleString('en-US')} swaps on {Object.keys(d.quotePrices).length ? 'indexed pools' : 'Elysium'}{pending ? `; ${pending}% still being matched to wallets` : ''}.
           </p>
         </>

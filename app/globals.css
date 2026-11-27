@@ -1055,3 +1055,6 @@ code, pre, kbd, samp, .codeblock, .code { font-family: var(--font-mono), "IBM Pl
 .ld-n small { color: var(--text-muted); font-size: 10px; font-weight: 500; }
 .ld-n.up { color: #2FE3AC; } .ld-n.down { color: #FF6B78; }
 .ld-note { margin: 4px 0 0; color: var(--text-muted); font-size: 10.5px; line-height: 1.4; }
+
+/* no blinking "live" dot next to panel titles (Launches on Elysium, Transactions) */
+.db-live { display: none !important; }

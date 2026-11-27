@@ -28,7 +28,26 @@ describe('leaders', () => {
     const a = out.find((x) => x.wallet === '0xaaa')!;
     expect(a).toMatchObject({ trades: 2, buys: 1, sells: 1, boughtUsd: 10, soldUsd: 30, netUsd: 20, volumeUsd: 40, tokens: 2, lastTs: 2000 });
     expect(out.find((x) => x.wallet === '0xbbb')!.netUsd).toBe(-20);
+    expect(a.heldUsd).toBe(0); // no last price given: held tokens count as zero
     // a swap whose quote has no USD price is left out rather than guessed
     expect(out.find((x) => x.wallet === '0xccc')).toBeUndefined();
+  });
+  it("PnL adds what was bought in the window and is still held, at the pool's last price", () => {
+    const e = 10n ** 18n;
+    // bought 100 tokens for 1 WHYPE ($10), then sold 40 for 1.2 WHYPE ($12); 60 left, last price 0.02 WHYPE ($0.20)
+    const out = rank([
+      row({ pool: 'p1', amount0: (100n * e).toString(), amount1: (-1n * e).toString() }),
+      row({ pool: 'p1', amount0: (-40n * e).toString(), amount1: (12n * e / 10n).toString() }),
+    ], { [WHYPE]: 10 }, { p1: 0.02 });
+    const a = out[0]!;
+    expect(a.netUsd).toBeCloseTo(2);
+    expect(a.heldUsd).toBeCloseTo(12);
+    expect(a.pnlUsd).toBeCloseTo(14);
+  });
+  it('a net sale of tokens bought before the window adds no held value', () => {
+    const e = 10n ** 18n;
+    const out = rank([row({ pool: 'p1', amount0: (-50n * e).toString(), amount1: (1n * e).toString() })], { [WHYPE]: 10 }, { p1: 0.02 });
+    expect(out[0]!.heldUsd).toBe(0);
+    expect(out[0]!.pnlUsd).toBe(10);
   });
 });
