@@ -3,7 +3,7 @@
  * often have no image for a fresh launch; Montra keeps the creator's image in each token page's data.
  * Cached per address: a found logo for a day, a miss for 10 minutes.
  */
-type Meta = { image: string | null; website: string | null; x: string | null; telegram: string | null }
+type Meta = { image: string | null; website: string | null; x: string | null; telegram: string | null; onMontra?: boolean; taxPct?: number | null }
 const g = globalThis as unknown as { __montra?: Map<string, { at: number; meta: Meta }> }
 const cache = (g.__montra ??= new Map())
 const EMPTY: Meta = { image: null, website: null, x: null, telegram: null }
@@ -29,7 +29,14 @@ export function parseMeta(page: string, address: string): Meta {
   const rec = html.match(new RegExp(`"address":"${a}"[^{}]*?"imageUrl":"([^"]+)"`, 'i'))
   const md = html.match(/"metadata":\{([^{}]*)\}/)
   const field = (k: string) => { const m = md?.[1]?.match(new RegExp(`"${k}":"([^"]+)"`)); return m && /^https?:\/\//.test(m[1]!) ? m[1]! : null }
-  return { image: rec?.[1] && /^https:\/\//.test(rec[1]) ? rec[1] : field('image'), website: field('website'), x: field('twitter') ?? field('x'), telegram: field('telegram') }
+  // the token's own record: present only when Montra launched it; totalFeePips = buy/sell fee in its v4 hook
+  const at = html.search(new RegExp(`"address":"${a}"`, 'i'))
+  const win = at >= 0 ? html.slice(at, at + 6000) : ''
+  const fee = win.match(/"totalFeePips":(\d+)/)
+  return {
+    image: rec?.[1] && /^https:\/\//.test(rec[1]) ? rec[1] : field('image'), website: field('website'), x: field('twitter') ?? field('x'), telegram: field('telegram'),
+    onMontra: at >= 0 && /"graduation":\{"stage"/.test(win), taxPct: fee ? Math.round(Number(fee[1]) / 100) / 100 : null,
+  }
 }
 
 export async function montraImage(address: string): Promise<string | null> {

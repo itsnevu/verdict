@@ -50,11 +50,13 @@ export async function launchpadOf(token: string, hintFromBlock?: number): Promis
   try {
     const head = parseInt(String(await rpc('eth_blockNumber', [])), 16)
     const step = 2_000_000
+    // walk back window by window and keep the earliest mint; stop at the first empty window before it
     let first: { transactionHash: string } | null = null
-    for (let to = head; to > 0 && !first; to -= step) {
+    for (let to = head; to > 0; to -= step) {
       const from = Math.max(hintFromBlock ?? 0, to - step + 1)
       const logs = (await rpc('eth_getLogs', [{ address: t, topics: [TRANSFER, ZERO32], fromBlock: '0x' + from.toString(16), toBlock: '0x' + to.toString(16) }])) as { transactionHash: string }[] | undefined
       if (Array.isArray(logs) && logs.length) first = logs[0]!
+      else if (first) break
       if (from <= (hintFromBlock ?? 0)) break
     }
     if (first) {
@@ -62,6 +64,7 @@ export async function launchpadOf(token: string, hintFromBlock?: number): Promis
       const f = tx?.to?.toLowerCase() ?? null
       if (!f || f === t) pad = { name: 'Direct deploy', short: 'D', color: '#5A6072', icon: null }
       else if (KNOWN[f]) pad = KNOWN[f]!
+      else if (String(await rpc('eth_getCode', [f, 'latest'])).length <= 2) pad = null // a wallet, not a factory
       else {
         const n = await contractName(f)
         pad = n && !/proxy|positionmanager|multicall|router/i.test(n)

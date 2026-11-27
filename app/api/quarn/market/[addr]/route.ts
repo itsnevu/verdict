@@ -9,7 +9,7 @@ type Pair = {
   chainId: string; dexId: string; url: string; pairAddress: string; labels?: string[]; priceUsd?: string; priceNative?: string;
   liquidity?: { usd?: number }; volume?: W; priceChange?: W; txns?: Record<'m5' | 'h1' | 'h6' | 'h24', { buys: number; sells: number }>;
   fdv?: number; marketCap?: number; pairCreatedAt?: number;
-  baseToken: { address: string; symbol: string; name: string }; quoteToken: { symbol: string };
+  baseToken: { address: string; symbol: string; name: string }; quoteToken: { symbol: string; address?: string };
   info?: { imageUrl?: string; header?: string; websites?: { url: string; label: string }[]; socials?: { url: string; type: string }[] };
 };
 
@@ -39,7 +39,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ addr: s
     return NextResponse.json({ data: {
       symbol: p.baseToken.symbol, name: p.baseToken.name, priceUsd: p.priceUsd ? Number(p.priceUsd) : null, priceNative: p.priceNative ? Number(p.priceNative) : null,
       liquidityUsd: p.liquidity?.usd ?? null, volume24h: p.volume?.h24 ?? null, change24h: p.priceChange?.h24 ?? null,
-      marketCap: p.marketCap ?? p.fdv ?? null, fdv: p.fdv ?? null, quote: p.quoteToken.symbol, dex: p.dexId, version: p.labels?.[0] ?? null,
+      marketCap: p.marketCap ?? p.fdv ?? null, fdv: p.fdv ?? null, quote: p.quoteToken.symbol, quoteAddress: p.quoteToken.address?.toLowerCase() ?? null, dex: p.dexId, version: p.labels?.[0] ?? null,
       pair: p.pairAddress, url: p.url, createdAt: p.pairCreatedAt ?? null, image: proxied(image), header: p.info?.header ?? null,
       websites: p.info?.websites ?? [], socials: p.info?.socials ?? [],
       windows: (['m5', 'h1', 'h6', 'h24'] as const).map((k) => ({ k, change: p.priceChange?.[k] ?? null, volume: p.volume?.[k] ?? null, buys: p.txns?.[k]?.buys ?? null, sells: p.txns?.[k]?.sells ?? null })),

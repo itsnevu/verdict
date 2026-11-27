@@ -3,6 +3,8 @@
  * top 10 holders' share (contracts and pools excluded), the creator's share, what the first-block buyers
  * ("snipers") still hold, and whether the token has a paid DexScreener profile. Cached 60 s per token.
  */
+import { batch } from './rpcbatch'
+
 const RPC = process.env.ELYSIUM_RPC_URL ?? 'https://rpc.elysium.kinetiq.xyz'
 const TRANSFER = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef'
 const ZERO = '0x0000000000000000000000000000000000000000'
@@ -48,6 +50,13 @@ async function isContract(a: string) {
   return codes.get(a)!
 }
 
+async function preloadCodes(list: string[]) {
+  const todo = [...new Set(list)].filter((a) => !codes.has(a))
+  if (!todo.length) return
+  const res = await batch(todo.map((a) => ({ method: 'eth_getCode', params: [a, 'latest'] })))
+  todo.forEach((a, i) => { if (typeof res[i] === 'string') codes.set(a, (res[i] as string).length > 2) })
+}
+
 const addr = (topic: string) => '0x' + topic.slice(26).toLowerCase()
 
 async function paidOnDexScreener(token: string) {
@@ -62,7 +71,7 @@ async function paidOnDexScreener(token: string) {
 const q = globalThis as unknown as { __tslots?: { n: number; wait: (() => void)[] } }
 const slots = (q.__tslots ??= { n: 0, wait: [] })
 async function withSlot<T>(fn: () => Promise<T>): Promise<T> {
-  if (slots.n >= 1) await new Promise<void>((r) => slots.wait.push(r))
+  if (slots.n >= 3) await new Promise<void>((r) => slots.wait.push(r))
   slots.n++
   try { return await fn() } finally { slots.n--; slots.wait.shift()?.() }
 }
@@ -75,13 +84,15 @@ export async function tokenInfo(token: string, o: { bornAt?: number | null; crea
 }
 
 async function read(t: string, o: { bornAt?: number | null; creator?: string | null }): Promise<TokenInfo> {
+  const paid = paidOnDexScreener(t) // runs while the chain is read
   const head = parseInt(String(await rpc('eth_blockNumber', [])), 16)
   // only tokens up to ~3 days old are read in full; older ones would take too many log calls
   const ageBlocks = o.bornAt ? Math.ceil((Date.now() - o.bornAt) / BLOCK_MS) + 600 : 2_600_000
   const from = Math.max(0, head - Math.min(ageBlocks, 2_600_000))
   const span = 400_000
-  const logs: Log[] = []
-  for (let b = from; b <= head; b += span) logs.push(...(await logsBetween(t, b, Math.min(head, b + span - 1))))
+  const ranges: [number, number][] = []
+  for (let b = from; b <= head; b += span) ranges.push([b, Math.min(head, b + span - 1)])
+  const logs: Log[] = (await Promise.all(ranges.map(([a, b]) => logsBetween(t, a, b)))).flat()
 
   const bal = new Map<string, bigint>()
   let minted = 0n, burned = 0n
@@ -94,6 +105,9 @@ async function read(t: string, o: { bornAt?: number | null; creator?: string | n
   const pct = (v: bigint) => (supply > 0n ? Number((v * 1_000_000n) / supply) / 10_000 : null)
 
   const holders = [...bal.entries()].filter(([, v]) => v > 0n).sort((a, b) => (b[1] > a[1] ? 1 : -1))
+  const firstBlock0 = logs.length ? parseInt(logs[0]!.blockNumber, 16) : 0
+  const early = logs.filter((l) => parseInt(l.blockNumber, 16) <= firstBlock0 + 20).flatMap((l) => [addr(l.topics[1]!), addr(l.topics[2]!)])
+  await preloadCodes([...holders.slice(0, 40).map(([a]) => a), ...early])
   const wallets: [string, bigint][] = []
   for (const [a, v] of holders.slice(0, 40)) { if (a === t || (await isContract(a))) continue; wallets.push([a, v]); if (wallets.length >= 10) break }
   const top10 = pct(wallets.reduce((s, [, v]) => s + v, 0n))
@@ -117,7 +131,7 @@ async function read(t: string, o: { bornAt?: number | null; creator?: string | n
   }
   const snipers = pct([...sn].reduce((s, a) => s + ((bal.get(a) ?? 0n) > 0n ? bal.get(a)! : 0n), 0n))
 
-  const v: TokenInfo = { holders: holders.length, top10, dev, snipers, snipersCount: sn.size, paid: await paidOnDexScreener(t), burned: pct(burned) }
+  const v: TokenInfo = { holders: holders.length, top10, dev, snipers, snipersCount: sn.size, paid: await paid, burned: pct(burned) }
   cache.set(t, { at: Date.now(), v })
   return v
 }

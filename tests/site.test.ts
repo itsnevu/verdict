@@ -22,7 +22,15 @@ describe('montra parsers', () => {
   })
   it('reads image and socials, rejecting non-http links', () => {
     const page = `{"address":"${A}","imageUrl":"https://img.io/a.png"} "metadata":{"website":"https://a.xyz","twitter":"https://x.com/a","telegram":"javascript:alert(1)"}`
-    expect(parseMeta(page, A.toUpperCase().replace('0X', '0x'))).toEqual({ image: 'https://img.io/a.png', website: 'https://a.xyz', x: 'https://x.com/a', telegram: null })
+    expect(parseMeta(page, A.toUpperCase().replace('0X', '0x'))).toMatchObject({ image: 'https://img.io/a.png', website: 'https://a.xyz', x: 'https://x.com/a', telegram: null, onMontra: false, taxPct: null })
+  })
+})
+
+describe('montra fee', () => {
+  it('reads the creator fee only for a real Montra launch record', () => {
+    const page = `{"address":"${A}","name":"A","symbol":"A","totalFeePips":20000,"graduation":{"stage":"new","progressBps":10,"graduatedAt":null}}`
+    expect(parseMeta(page, A)).toMatchObject({ onMontra: true, taxPct: 2 })
+    expect(parseMeta('<html></html>', A)).toMatchObject({ onMontra: false, taxPct: null })
   })
 })
 

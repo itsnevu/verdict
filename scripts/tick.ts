@@ -82,7 +82,8 @@ async function ensureBlocks(logs: any[]) {
 }
 
 const word = (d: string, i: number) => BigInt('0x' + d.slice(2 + i * 64, 2 + (i + 1) * 64))
-const signed = (v: bigint) => (v >= 1n << 127n ? v - (1n << 128n) : v)
+// int128 values are sign-extended to a full 256-bit word in the log data
+const signed = (v: bigint) => (v >= 1n << 255n ? v - (1n << 256n) : v)
 
 function priceFromSqrt(sqrt: bigint, baseIsToken0: boolean) {
   const Q96 = 1n << 96n
