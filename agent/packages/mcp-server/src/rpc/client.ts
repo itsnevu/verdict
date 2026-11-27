@@ -87,7 +87,24 @@ export interface RpcLayerOptions {
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
   random?: () => number;
+  /**
+   * Micro-batching: point reads that arrive within `batchWaitMs` for the same provider go out as one JSON-RPC
+   * array (up to `batchMax`). A scan's 40 eth_getCode checks become one round trip instead of 40 requests that
+   * also trip the provider's per-request rate limit. Off by default (tests inject single-payload fetchers).
+   */
+  batch?: boolean;
+  batchWaitMs?: number;
+  batchMax?: number;
+  /**
+   * eth_getLogs in flight per provider. Public Elysium RPCs answer 429 to a burst of parallel getLogs, which cools the
+   * provider down and pushes the work to one that caps the range (400k blocks became 12 requests). A few at a time
+   * keep each window a single request.
+   */
+  logsPerProvider?: number;
 }
+
+/** Point reads that are safe to send inside a JSON-RPC batch. */
+const BATCHABLE = new Set(['eth_getCode', 'eth_call', 'eth_getBalance', 'eth_getStorageAt', 'eth_getBlockByNumber', 'eth_getBlockByHash', 'eth_getTransactionByHash', 'eth_getTransactionReceipt', 'eth_getTransactionCount', 'eth_blockNumber', 'eth_chainId']);
 
 const NON_IDEMPOTENT = new Set(['eth_sendRawTransaction', 'eth_sendTransaction', 'eth_sign', 'personal_sign', 'eth_signTypedData_v4']);
 const RANGE_RE = /limit exceeded|exceed(ed|s)? maximum block range|block range|too many (results|logs|blocks)|query returned more than|response size|ranges over \d+ blocks|range is too large|max range|limit of \d+/i;
@@ -163,7 +180,7 @@ export function ttlFor(method: string, params: unknown[], result: unknown): numb
   }
 }
 
-interface Provider { url: string; host: string; score: number; cooldownUntil: number; cannot: Set<string> }
+interface Provider { url: string; host: string; score: number; cooldownUntil: number; cannot: Set<string>; logs: Semaphore }
 
 export class RpcLayer {
   readonly metrics: RpcMetrics = { requests: 0, cacheHits: 0, cacheMisses: 0, deduped: 0, retries: 0, rateLimited: {}, errors: {} };
@@ -172,6 +189,8 @@ export class RpcLayer {
   private readonly global: Semaphore;
   private readonly perCaller = new Map<string, Semaphore>();
   private readonly inflight = new Map<string, Promise<unknown>>();
+  /** per provider url: payloads waiting to go out together */
+  private readonly pending = new Map<string, { payload: { id: number }; resolve: (r: FetchResult) => void; reject: (e: unknown) => void }[]>();
   private readonly cache: Lru<unknown>;
   /** learned eth_getLogs chunk size per query shape, so a narrowed range is not re-discovered on every request */
   private readonly logSize = new Map<string, bigint>();
@@ -183,7 +202,7 @@ export class RpcLayer {
   constructor(opts: RpcLayerOptions) {
     const urls = opts.urls.map((u) => u.trim()).filter(Boolean);
     if (!urls.length) throw new Error('RpcLayer needs at least one RPC url');
-    this.providers = urls.map((url) => ({ url, host: hostOf(url), score: 1, cooldownUntil: 0, cannot: new Set<string>() }));
+    this.providers = urls.map((url) => ({ url, host: hostOf(url), score: 1, cooldownUntil: 0, cannot: new Set<string>(), logs: new Semaphore(opts.logsPerProvider ?? 16) }));
     this.fetcher = opts.fetcher ?? defaultFetcher;
     this.o = {
       globalLimit: opts.globalLimit ?? 5,
@@ -198,6 +217,10 @@ export class RpcLayer {
       sleep: opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms))),
       now: opts.now ?? Date.now,
       random: opts.random ?? Math.random,
+      batch: opts.batch ?? false,
+      batchWaitMs: opts.batchWaitMs ?? 4,
+      batchMax: opts.batchMax ?? 40,
+      logsPerProvider: opts.logsPerProvider ?? 16,
     };
     this.global = new Semaphore(this.o.globalLimit);
     this.cache = new Lru(this.o.cacheSize, this.o.now);
@@ -233,6 +256,8 @@ export class RpcLayer {
 
   /* ── limiter ── */
   private async limited(method: string, params: unknown[]): Promise<unknown> {
+    // batched point reads share one HTTP request per flush (at most batchMax entries), so they do not hold a slot each
+    if (this.o.batch && BATCHABLE.has(method)) return this.send(method, params);
     const caller = rpcContext.getStore()?.caller;
     let sem: Semaphore | undefined;
     if (caller) {
@@ -291,7 +316,9 @@ export class RpcLayer {
     const payload = { jsonrpc: '2.0', id: ++this.id, method, params };
     let res: FetchResult;
     try {
-      res = await this.fetcher(p.url, payload, this.o.timeoutMs);
+      if (this.o.batch && BATCHABLE.has(method)) res = await this.batched(p.url, payload);
+      else if (method === 'eth_getLogs') { const done = await p.logs.acquire(); try { res = await this.fetcher(p.url, payload, this.o.timeoutMs); } finally { done(); } }
+      else res = await this.fetcher(p.url, payload, this.o.timeoutMs);
     } catch (e) {
       p.score = Math.max(0, p.score - 0.2);
       const name = (e as { name?: string })?.name;
@@ -322,6 +349,39 @@ export class RpcLayer {
     }
     p.score = Math.min(1, p.score + 0.05);
     return { ok: true, result: body?.result ?? null };
+  }
+
+  /* ── micro-batching ── */
+  private batched(url: string, payload: { id: number }): Promise<FetchResult> {
+    return new Promise((resolve, reject) => {
+      let q = this.pending.get(url);
+      if (!q) {
+        q = [];
+        this.pending.set(url, q);
+        setTimeout(() => this.flush(url), this.o.batchWaitMs);
+      }
+      q.push({ payload, resolve, reject });
+      if (q.length >= this.o.batchMax) this.flush(url);
+    });
+  }
+
+  private flush(url: string): void {
+    const q = this.pending.get(url);
+    if (!q?.length) return;
+    this.pending.delete(url);
+    if (q.length === 1) { this.fetcher(url, q[0]!.payload, this.o.timeoutMs).then(q[0]!.resolve, q[0]!.reject); return; }
+    this.fetcher(url, q.map((x) => x.payload), this.o.timeoutMs).then((res) => {
+      const items = Array.isArray(res.body) ? (res.body as { id?: number }[]) : null;
+      const byId = new Map((items ?? []).map((b) => [b?.id, b]));
+      for (const x of q) {
+        const item = byId.get(x.payload.id);
+        // whole batch refused (429, 5xx, error object): every caller sees that answer and retries on its own
+        if (!items) x.resolve(res);
+        // a node that drops an entry from a batch: retryable upstream error, not a null result
+        else if (!item) x.resolve({ status: 502, headers: res.headers, body: null });
+        else x.resolve({ status: res.status, headers: res.headers, body: item });
+      }
+    }, (e) => { for (const x of q) x.reject(e); });
   }
 
   /* ── adaptive eth_getLogs ── */
