@@ -28,7 +28,7 @@ type Candle = { t: number; o: number; h: number; l: number; c: number; v: number
 type Trade = { ts: number; tx: string; wallet: string; kind: 'buy' | 'sell'; usd: number; amount: number; quoteAmount: number; price: number };
 type Demo = { pool: string; quote: string; block: number | null; candles: Candle[]; trades: Trade[] };
 type Rating = { score: number | null; label: string | null; confidence: number; flags: string[]; breakdown: { signal: string; raw: number | null; score: number | null; status: string }[] };
-type Launch = { address: string; name: string; symbol: string; image: string | null; stage: string; progress: number | null; marketCapUsd: number | null; holders: number | null; launchedAt: number | null; taxPct: number | null; pad: Pad | null; website: string | null; x: string | null; telegram: string | null; curve?: boolean; know?: { key: string; label: string; tip: string; warn?: boolean }[] };
+type Launch = { address: string; name: string; symbol: string; image: string | null; stage: string; progress: number | null; marketCapUsd: number | null; holders: number | null; launchedAt: number | null; taxPct: number | null; pad: Pad | null; website: string | null; x: string | null; telegram: string | null; curve?: boolean; know?: { key: string; label: string; tip: string; warn?: boolean }[]; fees?: { usd: number; to: 'creator' | 'holders' | 'buyback' | 'split' | 'wallet' } | null };
 type Price = { symbol: string; price: number; change24h: number | null; image: string | null };
 
 const num = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(2)}B` : n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}K` : n >= 1 ? n.toFixed(2) : n.toPrecision(3));
@@ -320,7 +320,7 @@ export default function DashDemo({ view: viewProp, onView }: { view: View; onVie
           {!launches ? <p className="db-empty">Loading…</p> : !rows.length ? <p className="db-empty">{ltab === 'stretch' ? 'No launch is close to graduating right now.' : 'Nothing here yet.'}</p> : (
             <ul className="lr-list">
               {rows.map((l) => (
-                <LaunchRow key={l.address} noFacts onPick={() => {}} r={{ token: l.address, symbol: l.symbol, name: l.name, image: l.image, pad: l.pad ?? montra, website: l.website, x: l.x, telegram: l.telegram, bornAt: l.launchedAt, mcap: l.marketCapUsd, holders: l.holders, stage: l.stage === 'graduated' ? 'migrated' : l.stage === 'graduating' ? 'stretch' : 'new', progress: l.progress, taxPct: l.taxPct, curve: l.curve !== false, know: l.know }} />
+                <LaunchRow key={l.address} noFacts onPick={() => {}} r={{ token: l.address, symbol: l.symbol, name: l.name, image: l.image, pad: l.pad ?? montra, website: l.website, x: l.x, telegram: l.telegram, bornAt: l.launchedAt, mcap: l.marketCapUsd, holders: l.holders, stage: l.stage === 'graduated' ? 'migrated' : l.stage === 'graduating' ? 'stretch' : 'new', progress: l.progress, taxPct: l.taxPct, curve: l.curve !== false, know: l.know, fees: l.fees }} />
               ))}
             </ul>
           )}

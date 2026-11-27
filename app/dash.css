@@ -523,6 +523,9 @@
 
 .lr-tax { padding: 1px 5px; border-radius: 4px; background: rgba(255,255,255,.06); color: var(--text-soft); font: 600 10px/1.4 var(--mono); white-space: nowrap; }
 .lr-tax.hi { background: rgba(255,170,70,.15); color: var(--orange); }
+/* fees paid out so far: the dev's take stands out, other destinations stay quiet */
+.lr-fee { padding: 1px 5px; border-radius: 4px; background: rgba(255,255,255,.06); color: var(--text-soft); font: 600 10px/1.4 var(--mono); white-space: nowrap; cursor: help; }
+.lr-fee.dev { background: rgba(139,92,246,.14); color: var(--accent-text); }
 /* "Good to know" pills, like Ascend's: quiet outline, blue for a takeover, red with a dot for a big creator who sold */
 .lr-know { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .lr-k { display: inline-flex; align-items: center; gap: 4px; height: 18px; padding: 0 7px; border-radius: 999px; border: 1px solid var(--border-line); color: var(--text-soft); font: 600 10px/1 var(--sans); white-space: nowrap; cursor: help; }

@@ -16,6 +16,17 @@ export type Row = {
   curve?: boolean;
   /** "Good to know" facts from the launchpad's own data */
   know?: { key: string; label: string; tip: string; warn?: boolean }[];
+  /** trading fees paid out so far (USD) and who got them, from the launchpad's own data */
+  fees?: { usd: number; to: 'creator' | 'holders' | 'buyback' | 'split' | 'wallet' } | null;
+};
+
+/** The fee chip's words: what the dev took when the fees go to the creator, otherwise who got them instead. */
+const FEE_LABEL: Record<NonNullable<Row['fees']>['to'], [string, string]> = {
+  creator: ['Dev earned', 'Trading fees paid to the creator so far (claimed and not yet claimed).'],
+  wallet: ['Fee wallet', 'Trading fees paid so far to the wallet the launcher chose. It may or may not be the dev.'],
+  holders: ['Holders got', 'Trading fees paid to the coin’s holders so far. The dev takes none of this.'],
+  buyback: ['Buybacks', 'Trading fees spent buying the coin back so far. The dev takes none of this.'],
+  split: ['Fees paid', 'Trading fees paid out so far through a split between several wallets.'],
 };
 export type Facts = { holders: number; top10: number | null; dev: number | null; snipers: number | null; snipersCount: number; paid: boolean };
 const p = (v: number | null) => (v == null ? '—' : v >= 10 ? `${Math.round(v)}%` : `${v.toFixed(v >= 1 ? 1 : 2)}%`);
@@ -147,6 +158,7 @@ export default function LaunchRow({ r, onPick, onFacts, noFacts }: { r: Row; onP
             : <a href={r.x} target="_blank" rel="noreferrer" onClick={stop} aria-label="X" title={r.x}><X /></a>)}
           {r.telegram && <a href={r.telegram} target="_blank" rel="noreferrer" onClick={stop} aria-label="Telegram" title={r.telegram}><Send aria-hidden /></a>}
           {r.taxPct != null && <span className={`lr-tax ${r.taxPct >= 5 ? 'hi' : ''}`} title="Fee on every buy and sell, set by the creator">Tax {r.taxPct}%</span>}
+          {r.fees && <span className={`lr-fee ${r.fees.to === 'creator' || r.fees.to === 'wallet' ? 'dev' : ''}`} title={`${FEE_LABEL[r.fees.to][1]} From ${r.pad?.name ?? 'the launchpad'}'s own data.`}>{FEE_LABEL[r.fees.to][0]} {usd(r.fees.usd)}</span>}
           {r.pad && <span className="lr-padname">{r.pad.name}</span>}
         </span>
         {!!r.know?.length && (

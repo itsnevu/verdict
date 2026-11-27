@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { ipfsUrl, parseAscend, parseBoxa, parseRates, parseVolta, type AscendPool, type BoxaToken, type VoltaToken } from '../lib/pads-live'
+import { ascendFees, ipfsUrl, parseAscend, parseBoxa, parseRates, parseVolta, voltaFees, type AscendPool, type BoxaToken, type VoltaToken } from '../lib/pads-live'
+import { montraFees } from '../lib/montra'
 import { knownFactory } from '../lib/padchain'
 import { padOf } from '../lib/launchpads'
 
@@ -103,5 +104,33 @@ describe('launchpad labels from the chain', () => {
     expect(ipfsUrl('ipfs://ipfs/Qm1')).toBe('https://ipfs.filebase.io/ipfs/Qm1')
     expect(ipfsUrl('http://x.io/a.png')).toBeNull()
     expect(ipfsUrl(null)).toBeNull()
+  })
+})
+
+// values read from each launchpad's live data on 28 Nov 2026
+describe('fees paid out so far', () => {
+  it('Ascend: the creator gets claimed + still owed, priced in the pair asset (e/acc: 667.8 HYPE)', () => {
+    const f = ascendFees({ creator_quote_claimed: '667800000000000000000', creator_quote_owed: '0', quote_decimals: 18, quote_usd: 64.0185 } as AscendPool)
+    expect(f).toMatchObject({ to: 'creator' })
+    expect(f!.usd).toBeCloseTo(667.8 * 64.0185, 2)
+    expect(ascendFees({ creator_quote_claimed: '1', quote_usd: null } as AscendPool)).toBeNull()
+  })
+  it('Volta: the creator share when it has one, else the bigger of buyback / holders', () => {
+    const base = { fees: { creator: '594000000000000000', buyback: '0', holders: '0', protocol: '255000000000000000' }, quoteDecimals: 18 }
+    expect(voltaFees({ ...base, split: { creator: 10000, buyback: 0, holders: 0 } } as VoltaToken, 64)).toEqual({ usd: 0.594 * 64, to: 'creator' })
+    const bb = voltaFees({ fees: { creator: '0', buyback: '1419780027653671161125', holders: '0' }, quoteDecimals: 18, split: { creator: 0, buyback: 10000, holders: 0 } } as VoltaToken, 64)
+    expect(bb!.to).toBe('buyback')
+    expect(bb!.usd).toBeCloseTo(1419.78 * 64, 0)
+    expect(voltaFees({ ...base, split: { creator: 10000 } } as VoltaToken, null)).toBeNull()
+  })
+  it('Montra: only holder rewards are a real total; creator payouts are not tracked there, so no figure instead of "$0"', () => {
+    const eaccat = montraFees('247375205538099844637', 64.0505, 'holders')
+    expect(eaccat!.to).toBe('holders')
+    expect(eaccat!.usd).toBeCloseTo(247.375 * 64.0505, 0)
+    // LiquidV ($3.6M cap, fees to its creator) reads rewardsReceived "0": that is not "the dev earned nothing"
+    expect(montraFees('0', 64, 'creator')).toBeNull()
+    expect(montraFees('1000000000000000000', 64, 'wallet')).toBeNull()
+    expect(montraFees('1000000000000000000', 64, 'splitter')).toBeNull()
+    expect(montraFees('garbage', 64, 'holders')).toBeNull()
   })
 })

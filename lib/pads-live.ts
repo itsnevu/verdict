@@ -5,7 +5,7 @@
  * with no graduation progress. Prices come in the pair asset; USD uses Ascend's own quote rates. Each source is
  * cached 20 s and fails on its own, so one launchpad being down never empties the list.
  */
-import type { Launch } from './montra'
+import type { Fees, Launch } from './montra'
 import { MIGRATE_USD, type Know } from './launchpads'
 
 export type PadKey = 'ascend' | 'volta' | 'boxa'
@@ -75,6 +75,15 @@ export type AscendPool = {
   website?: string | null; twitter?: string | null; telegram?: string | null
   launch_creator_sold?: number | null; dev_buy_tokens?: string | null; total_supply?: string | null; cto_receiver?: string | null
   eco_recycles?: number | null; seat_buyback_bps?: number | null; seat_holder_bps?: number | null
+  /** the creator's fee share in the pair asset's smallest unit: claimed so far, and earned but not claimed yet */
+  creator_quote_claimed?: string | null; creator_quote_owed?: string | null; quote_decimals?: number | null
+}
+/** What Ascend has paid the creator in fees (claimed + still owed), in USD. */
+export function ascendFees(p: AscendPool): Fees | null {
+  const dec = fin(p.quote_decimals) ?? 18
+  const raw = Number(p.creator_quote_claimed ?? 0) + Number(p.creator_quote_owed ?? 0)
+  if (!Number.isFinite(raw) || fin(p.quote_usd) === null) return null
+  return { usd: (raw / 10 ** dec) * p.quote_usd!, to: 'creator' }
 }
 /** Ascend's "Good to know", from the same pool fields its app reads */
 export function ascendKnow(p: AscendPool): Know[] {
@@ -93,7 +102,7 @@ export function ascendKnow(p: AscendPool): Know[] {
 export function parseAscend(pools: AscendPool[]): PadLaunch[] {
   return pools.filter((p) => /^0x[0-9a-fA-F]{40}$/.test(p.token)).map((p) => ({
     pad: 'ascend', address: p.token.toLowerCase(), name: p.name, symbol: p.symbol, image: ipfsUrl(p.image),
-    ...stageByCap(mul(fin(p.mcap), fin(p.quote_usd))), know: ascendKnow(p),
+    ...stageByCap(mul(fin(p.mcap), fin(p.quote_usd))), know: ascendKnow(p), fees: ascendFees(p),
     marketCapUsd: mul(fin(p.mcap), fin(p.quote_usd)), volume24hUsd: mul(fin(p.volume_24h), fin(p.quote_usd)),
     // Ascend counts holders from swaps: 0 on a coin nobody traded yet means unknown, not empty
     holders: p.holders ? p.holders : null, launchedAt: p.launched_at * 1000, graduatedAt: null,
@@ -121,6 +130,22 @@ export type VoltaToken = {
   price: number | null; marketCap: number | null; volume24h: number | null; holders: number | null; swapFee: number | null
   /** where each fee goes, in bps of the fee */
   split?: { creator?: number; buyback?: number; holders?: number } | null
+  /** fees paid so far per destination, in the pair asset's smallest unit */
+  fees?: { creator?: string; buyback?: string; holders?: string; protocol?: string } | null
+  quoteDecimals?: number | null
+}
+/**
+ * What a Volta token's fees have paid out, in USD: the creator's share when it has one (that is the dev's take),
+ * otherwise the largest of buyback / holders. `quoteUsd` is the pair asset's USD price.
+ */
+export function voltaFees(t: VoltaToken, quoteUsd: number | null): Fees | null {
+  if (!t.fees || quoteUsd === null) return null
+  const dec = fin(t.quoteDecimals) ?? 18
+  const amt = (v?: string) => (v && /^\d+$/.test(v) ? (Number(v) / 10 ** dec) * quoteUsd : 0)
+  if ((t.split?.creator ?? 0) > 0) return { usd: amt(t.fees.creator), to: 'creator' }
+  const bb = amt(t.fees.buyback), ho = amt(t.fees.holders)
+  if (!bb && !ho) return null
+  return bb >= ho ? { usd: bb, to: 'buyback' } : { usd: ho, to: 'holders' }
 }
 /**
  * Volta prices are in the pair asset, which can itself be a Volta token (VOLTA, SENT…): USD per asset is resolved
@@ -142,7 +167,7 @@ export function parseVolta(tokens: VoltaToken[], rates: Rates, images: Map<strin
     if ((t.split?.holders ?? 0) > 0) know.push({ ...PAYS_HOLDERS, tip: 'Part of each fee is shared among everyone holding the token.' })
     return {
       pad: 'volta', address: t.token.toLowerCase(), name: t.name, symbol: t.symbol, image: images.get(t.tokenUri ?? '') ?? null,
-      ...stageByCap(capOf(t)), know,
+      ...stageByCap(capOf(t)), know, fees: voltaFees(t, q),
       marketCapUsd: mul(fin(t.marketCap), q), volume24hUsd: mul(fin(t.volume24h), q),
       holders: fin(t.holders), launchedAt: t.createdAt * 1000, graduatedAt: null,
       taxPct: fin(t.swapFee) === null ? null : t.swapFee! / 100, creator: t.creator?.toLowerCase() ?? null,

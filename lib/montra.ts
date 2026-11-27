@@ -59,7 +59,16 @@ export type Launch = {
   /** true for bonding-curve launchpads (Montra): progress is the curve, migrated means graduated */
   curve?: boolean
   know?: Know[]
+  /**
+   * Trading fees paid out so far, in USD, and who they went to: the creator (the dev), the coin's holders, a buyback,
+   * a split, or a wallet the launcher named. Only from the launchpad's own data; null when it publishes none (Boxa).
+   */
+  fees?: Fees | null
 }
+export type Fees = { usd: number; to: 'creator' | 'holders' | 'buyback' | 'split' | 'wallet' }
+
+/** Montra's fee recipient kinds → who the fees go to */
+const MONTRA_TO: Record<string, Fees['to']> = { creator: 'creator', wallet: 'wallet', holders: 'holders', splitter: 'split' }
 
 const g2 = globalThis as unknown as { __launches?: { at: number; list: Launch[] } }
 
@@ -74,6 +83,18 @@ export async function montraLaunches(): Promise<Launch[]> {
   const list = parseLaunches(await res.text())
   g2.__launches = { at: Date.now(), list }
   return list
+}
+
+/**
+ * Montra's `rewardsReceived`, in the pair asset's smallest unit (HYPE and KNTQ both have 18 decimals) times `usd`, that
+ * pair asset's USD price on the same record. It is only kept for holder rewards: on 28 Nov 2026 every "holders" token
+ * had a value, while 8 of 9 "creator" tokens above $100k read 0 (Montra pays the creator on each swap and does not
+ * total it here), so for creator, wallet and splitter recipients there is no figure rather than a wrong "$0".
+ */
+export function montraFees(raw: string | null, quoteUsd: number | null, kind: string | null): Fees | null {
+  if (!raw || !/^\d+$/.test(raw) || quoteUsd === null || !Number.isFinite(quoteUsd)) return null
+  if (MONTRA_TO[kind ?? ''] !== 'holders') return null
+  return { usd: (Number(raw) / 1e18) * quoteUsd, to: 'holders' }
 }
 
 /** Pure: every launch record (with its graduation stage) found in Montra's page data. */
@@ -100,6 +121,7 @@ export function parseLaunches(page: string): Launch[] {
       creator: str('creator'),
       taxPct: num('totalFeePips') === null ? null : Math.round(num('totalFeePips')! / 100) / 100,
       curve: true,
+      fees: montraFees(str('rewardsReceived'), num('usd'), str('recipientKind')),
     })
   }
   return [...out.values()]

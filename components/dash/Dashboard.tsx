@@ -134,7 +134,7 @@ export default function Dashboard() {
   const [live, setLive] = useState<{ addr?: string; candles?: Candle[]; trades?: Trade[]; quote?: string; pool?: string; error?: string; at?: number }>({});
   const [fresh, setFresh] = useState<Set<string>>(new Set());
   const [pools, setPools] = useState<NewPool[] | null>(null);
-  type Launch = { pad: Pad | null; website: string | null; x: string | null; telegram: string | null; address: string; name: string; symbol: string; image: string | null; stage: string; progress: number | null; marketCapUsd: number | null; volume24hUsd: number | null; holders: number | null; launchedAt: number | null; graduatedAt: number | null; taxPct: number | null; creator: string | null; curve?: boolean; know?: { key: string; label: string; tip: string; warn?: boolean }[] };
+  type Launch = { pad: Pad | null; website: string | null; x: string | null; telegram: string | null; address: string; name: string; symbol: string; image: string | null; stage: string; progress: number | null; marketCapUsd: number | null; volume24hUsd: number | null; holders: number | null; launchedAt: number | null; graduatedAt: number | null; taxPct: number | null; creator: string | null; curve?: boolean; know?: { key: string; label: string; tip: string; warn?: boolean }[]; fees?: { usd: number; to: 'creator' | 'holders' | 'buyback' | 'split' | 'wallet' } | null };
   const [launches, setLaunches] = useState<{ new: Launch[]; stretch: Launch[]; migrated: Launch[] } | null>(null);
   const [ltab, setLtab] = useState<'new' | 'stretch' | 'migrated' | 'pairs'>('new');
   const [launchErr, setLaunchErr] = useState<string | null>(null);
@@ -882,7 +882,7 @@ export default function Dashboard() {
             return (
               <ul className="lr-list">
                 {rows.slice(0, 10).map((l) => (
-                  <LaunchRow key={l.address} onPick={() => pick(l.address)} onFacts={onFacts(l.address)} r={{ token: l.address, symbol: l.symbol, name: l.name, image: l.image, pad: l.pad, website: l.website, x: l.x, telegram: l.telegram, bornAt: l.launchedAt, mcap: l.marketCapUsd, vol: l.volume24hUsd, holders: l.holders, taxPct: l.taxPct, creator: l.creator, progress: ltab === 'migrated' ? null : l.progress, stage: ltab, curve: l.curve !== false, know: l.know }} />
+                  <LaunchRow key={l.address} onPick={() => pick(l.address)} onFacts={onFacts(l.address)} r={{ token: l.address, symbol: l.symbol, name: l.name, image: l.image, pad: l.pad, website: l.website, x: l.x, telegram: l.telegram, bornAt: l.launchedAt, mcap: l.marketCapUsd, vol: l.volume24hUsd, holders: l.holders, taxPct: l.taxPct, creator: l.creator, progress: ltab === 'migrated' ? null : l.progress, stage: ltab, curve: l.curve !== false, know: l.know, fees: l.fees }} />
                 ))}
               </ul>
             );
