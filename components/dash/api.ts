@@ -16,7 +16,27 @@ export async function q<T>(path: string, init: RequestInit = {}): Promise<Res<T>
   if (r.status === 204) return {};
   const j = (await r.json().catch(() => ({}))) as Res<T>;
   if (!r.ok && !j.error) return { error: { code: `HTTP_${r.status}`, message: 'Request failed' } };
+  if (j.error) {
+    // a call that ran out of quota tells the sidebar's quota box to refresh
+    if (j.error.code === 'BUDGET_EXHAUSTED' || /quota used up/i.test(j.error.message)) { try { window.dispatchEvent(new Event('quarn:quota')); } catch { /* no window */ } }
+    j.error = { ...j.error, message: friendly(j.error) };
+  }
   return j;
+}
+
+/** Time left until the daily quota resets at 00:00 UTC, e.g. "5h 12m". */
+export function untilReset(now = Date.now()): string {
+  const d = new Date(now);
+  const ms = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1) - now;
+  const h = Math.floor(ms / 3_600_000), m = Math.floor((ms % 3_600_000) / 60_000);
+  return h ? `${h}h ${m}m` : `${m}m`;
+}
+
+/** Error text as people read it: a capital first letter, and the quota error says when it comes back. No end period (callers add it). */
+export function friendly(e: { code?: string; message: string }, now = Date.now()): string {
+  if (e.code === 'BUDGET_EXHAUSTED' || /quota used up/i.test(e.message)) return `Daily quota used up, it resets at 00:00 UTC (in ${untilReset(now)})`;
+  const m = (e.message || 'Request failed').trim().replace(/\.$/, '');
+  return m.charAt(0).toUpperCase() + m.slice(1);
 }
 
 /** Run one dashboard-allowed tool. */

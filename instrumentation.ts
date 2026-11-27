@@ -4,10 +4,13 @@ export async function register() {
     migrate()
     const { guardUpstreams } = await import('./lib/rpc/upstreams')
     const { live, dead } = await guardUpstreams()
-    console.log('[rpc] upstream terverifikasi chain 99901:', live.length, live, '| gagal:', dead)
+    console.log('[rpc] upstreams verified on chain 99901:', live.length, live, '| failed:', dead)
     const { initMulticall } = await import('./lib/rpc/multicall')
     await initMulticall()
     const { startTick } = await import('./scripts/tick')
     startTick()
+    // keep the dashboard's first screen loaded (feed, first rows' facts, default charts): no visitor waits on a cold read
+    const { startWarmer } = await import('./lib/warm')
+    startWarmer()
   }
 }

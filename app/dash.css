@@ -39,6 +39,15 @@
 .db-nav a[aria-current="page"] { color: var(--text-primary); background: rgba(255,255,255,.05); }
 .db-me { display: grid; gap: 6px; }
 .db-addr { font: 500 14px/1 var(--mono) !important; }
+/* daily quota in the Signed in box */
+.db-quota { display: grid; gap: 4px; padding: 6px 0 2px; }
+.db-quota-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 11px; color: var(--text-muted); }
+.db-quota-row b { color: var(--text-primary); font: 600 11.5px/1 var(--mono); }
+.db-quota-bar { height: 4px; border-radius: 999px; background: rgba(255,255,255,.07); overflow: hidden; }
+.db-quota-bar i { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width .3s; }
+.db-quota small { color: var(--text-muted); font-size: 10.5px; }
+.db-quota.low .db-quota-bar i { background: #FF7A7A; }
+.db-quota.low .db-quota-row b, .db-quota.low small { color: #FF7A7A; }
 .db-out { display: inline-flex; align-items: center; gap: 6px; justify-self: start; color: var(--text-soft) !important; font-size: 12px !important; }
 .db-out svg { width: 13px; height: 13px; }
 .db-out:hover { color: var(--text-primary) !important; }
@@ -255,6 +264,31 @@
 .db-tt small { display: block; color: var(--text-muted); font-size: 10px; }
 .db-tt .pnl { font-weight: 700; }
 .cm.db .cm-bottom { height: 300px; }
+/* chain picker (sidebar + header): one compact button, a menu with bulk select; Soon chains cannot be ticked */
+.db-cpick { position: relative; }
+.db-cpick:not(.side) { margin-left: auto; }
+.db-cpick.side { margin-bottom: 10px; }
+.db-cpick-btn { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: var(--r-sm); border: 1px solid var(--border-line); background: transparent; color: var(--text-primary); font: 500 12px/1 var(--sans); cursor: pointer; }
+.db-cpick.side .db-cpick-btn { width: 100%; padding: 0 8px; }
+.db-cpick-btn:hover { border-color: var(--text-muted); }
+.db-cpick-btn span { white-space: nowrap; }
+.db-cpick-btn small { margin-left: auto; color: var(--text-muted); font: 500 10px/1 var(--mono); white-space: nowrap; }
+.db-cpick-btn .cv { width: 13px; height: 13px; color: var(--text-muted); transition: transform .15s; }
+.db-cpick:not(.side) .db-cpick-btn .cv { margin-left: 2px; }
+.db-cpick-btn[aria-expanded="true"] .cv { transform: rotate(180deg); }
+.db-cpick-menu { position: absolute; z-index: 30; top: calc(100% + 4px); right: 0; min-width: 210px; padding: 4px; border: 1px solid var(--border-line); border-radius: var(--r-md); background: var(--bg-elevated); box-shadow: 0 16px 40px rgba(0,0,0,.5); }
+.db-cpick.side .db-cpick-menu { left: 0; right: 0; min-width: 0; }
+.db-cpick-menu ul { list-style: none; margin: 0; padding: 0; }
+.db-cpick-menu label { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; color: var(--text-soft); font: 500 12px/1 var(--sans); cursor: pointer; }
+.db-cpick-menu label:hover:not(.off) { background: rgba(255,255,255,.05); }
+.db-cpick-menu label.on { color: var(--text-primary); }
+.db-cpick-menu label.off { opacity: .6; cursor: default; }
+.db-cpick-menu label span { flex: 1; min-width: 0; }
+.db-cpick-menu label.bulk { border-bottom: 1px solid var(--border-line); border-radius: 6px 6px 0 0; margin-bottom: 4px; padding-bottom: 8px; color: var(--text-primary); font-weight: 600; }
+.db-cpick-menu label.bulk small { color: var(--text-muted); font: 500 10px/1 var(--mono); }
+.db-cpick-menu input[type="checkbox"] { width: 13px; height: 13px; margin: 0; accent-color: var(--accent); flex: none; }
+.db-cpick-menu .ck { width: 13px; height: 13px; color: var(--accent); flex: none; }
+.db-cpick-menu .auth-soon { margin-left: auto; font-size: 8.5px; }
 .db-chains { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; }
 .db-chains button { width: 100%; display: flex !important; align-items: center; gap: 8px; padding: 5px 6px !important; border-radius: 6px; color: var(--text-soft) !important; font-size: 12px !important; }
 .db-chains button.on { background: rgba(255,255,255,.06) !important; color: var(--text-primary) !important; }

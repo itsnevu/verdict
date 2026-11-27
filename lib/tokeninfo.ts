@@ -4,6 +4,7 @@
  * ("snipers") still hold, and whether the token has a paid DexScreener profile. Cached 60 s per token.
  */
 import { batch } from './rpcbatch'
+import { swr } from './swr'
 
 const RPC = process.env.ELYSIUM_RPC_URL ?? 'https://rpc.elysium.kinetiq.xyz'
 const TRANSFER = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef'
@@ -76,13 +77,14 @@ async function withSlot<T>(fn: () => Promise<T>): Promise<T> {
   try { return await fn() } finally { slots.n--; slots.wait.shift()?.() }
 }
 
+/**
+ * Facts are fresh for 60 s; after that the last copy is served at once (up to 30 min old) while one background read
+ * replaces it, so a row never waits on the chain twice. The background warmer keeps the feed's first rows loaded.
+ */
 export async function tokenInfo(token: string, o: { bornAt?: number | null; creator?: string | null } = {}): Promise<TokenInfo> {
   const t = token.toLowerCase()
-  const hit = cache.get(t)
-  if (hit && Date.now() - hit.at < 60_000) return hit.v
-  return withSlot(() => read(t, o))
+  return swr(`tinfo:${t}`, { fresh: 60_000, maxStale: 30 * 60_000 }, () => withSlot(() => read(t, o)))
 }
-
 async function read(t: string, o: { bornAt?: number | null; creator?: string | null }): Promise<TokenInfo> {
   const paid = paidOnDexScreener(t) // runs while the chain is read
   const head = parseInt(String(await rpc('eth_blockNumber', [])), 16)

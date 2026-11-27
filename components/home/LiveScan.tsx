@@ -4,6 +4,7 @@ import Image from 'next/image';
 import { Check } from 'lucide-react';
 import Badge, { labelTone } from '../ui/Badge';
 import { short, tryLive as c } from '@/lib/site-data';
+import { friendly } from '@/components/dash/api';
 
 type Row = { signal: string; raw: number | null; score: number | null; contribution: number; status: string };
 type Rating = { symbol: string | null; score: number | null; label: string | null; confidence: number; flags: string[]; breakdown: Row[]; missingSignals: string[] };
@@ -78,7 +79,7 @@ export default function LiveScan() {
     try {
       const r = await fetch(`/api/quarn/tool/${k}?address=${encodeURIComponent(addr.trim())}`);
       const j = (await r.json()) as { data?: unknown; brief?: string; error?: { message: string } };
-      setSkill(j.error ? { name: label, facts: [], error: j.error.message } : { name: label, brief: j.brief, facts: facts(j.data) });
+      setSkill(j.error ? { name: label, facts: [], error: friendly(j.error) } : { name: label, brief: j.brief, facts: facts(j.data) });
     } catch {
       setSkill({ name: label, facts: [], error: 'Could not reach the server.' });
     } finally { setSkillBusy(null); }
@@ -125,7 +126,7 @@ export default function LiveScan() {
           <div className="vcard"><div className="vcard-status"><span className="spin" aria-hidden /> Reading liquidity, holders and volume. The first scan of a token can take a few seconds.</div></div>
         )}
 
-        {res?.error && <p className="err">{res.error.code === 'API_UNAVAILABLE' ? 'The Quarn API is not reachable right now. Try again in a moment.' : res.error.message}</p>}
+        {res?.error && <p className="err">{res.error.code === 'API_UNAVAILABLE' ? 'The Quarn API is not reachable right now. Try again in a moment.' : friendly(res.error)}</p>}
 
         {v && (
           <div className="vcard">

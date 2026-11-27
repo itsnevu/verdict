@@ -1,4 +1,5 @@
 import { batch } from './rpcbatch'
+import { swr } from './swr'
 
 /**
  * Chart markers for one token, all from public data:
@@ -154,10 +155,13 @@ async function tweetsOf(token: string): Promise<Tweet[]> {
   } catch { return hit?.v ?? [] }
 }
 
-export async function marksFor(token: string): Promise<Marks> {
+/** Fresh for 60 s; an older copy (up to 30 min) is served at once while one background read replaces it. */
+export const marksFor = (token: string): Promise<Marks> => {
   const t = token.toLowerCase()
-  const hit = cache.get(t)
-  if (hit && Date.now() - hit.at < 60_000) return hit.v
+  return swr(`marks:${t}`, { fresh: 60_000, maxStale: 30 * 60_000 }, () => readMarks(t))
+}
+
+async function readMarks(t: string): Promise<Marks> {
   const [d, paid, tweets] = await Promise.all([devOf(t).catch(() => null), paidOf(t), tweetsOf(t)])
   let dev: Marks['dev'] = null, trades: DevTrade[] = []
   if (d) {

@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Check, ChefHat, Copy, Crosshair, Crown, Globe, Plus, Send } from 'lucide-react';
 import QuickCheck from './QuickCheck';
 
@@ -49,10 +49,21 @@ export default function LaunchRow({ r, onPick, onFacts, noFacts }: { r: Row; onP
     setSrc(null);
     if (r.image) setTimeout(() => { setTries(0); setSrc(`${r.image}${r.image!.includes('?') ? '&' : '?'}retry=${Date.now()}`); }, 150_000);
   };
-  // BasedBot-style facts, loaded per row from the chain (cached server-side)
+  // BasedBot-style facts, loaded per row from the chain (cached server-side), only once the row is near the screen:
+  // a feed of 60+ rows asking at once queued behind each other and the public RPC
   const [facts, setFacts] = useState<Facts | null>(null);
+  const rowRef = useRef<HTMLLIElement>(null);
+  const [near, setNear] = useState(false);
   useEffect(() => {
-    if (noFacts) return;
+    if (noFacts || near) return;
+    const el = rowRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') { setNear(true); return; }
+    const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { setNear(true); io.disconnect(); } }, { rootMargin: '200px' });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [noFacts, near]);
+  useEffect(() => {
+    if (noFacts || !near) return;
     let live = true;
     const qs = new URLSearchParams({ ...(r.bornAt ? { born: String(r.bornAt) } : {}), ...(r.creator ? { creator: r.creator } : {}) });
     const get = (n: number): void => {
@@ -62,7 +73,7 @@ export default function LaunchRow({ r, onPick, onFacts, noFacts }: { r: Row; onP
     };
     get(0);
     return () => { live = false; };
-  }, [r.token, r.bornAt, r.creator]);
+  }, [r.token, r.bornAt, r.creator, near]);
   const stop = (e: React.MouseEvent) => e.stopPropagation();
   const [copied, setCopied] = useState(false);
   const copyCa = (e: React.MouseEvent) => {
@@ -75,7 +86,7 @@ export default function LaunchRow({ r, onPick, onFacts, noFacts }: { r: Row; onP
     });
   };
   return (
-    <li className="lr" onClick={onPick} onKeyDown={(e) => { if (e.key === 'Enter') onPick(); }} tabIndex={0} role="button" aria-label={`Open ${r.symbol}`}>
+    <li ref={rowRef} className="lr" onClick={onPick} onKeyDown={(e) => { if (e.key === 'Enter') onPick(); }} tabIndex={0} role="button" aria-label={`Open ${r.symbol}`}>
       <span className="lr-av" style={!broken ? undefined : { background: grad(r.token) }}>
         {!broken ? <img src={src!} alt="" onError={onImgError} /> : r.symbol.slice(0, 2)}
         {r.pad && (

@@ -51,26 +51,60 @@ async function decimals(token: string): Promise<number> {
   } catch { return 18 }
 }
 
+// the block span that last worked for each pool: a busy pool overflows the node's 10 000-log cap on big spans,
+// so remembering it saves a ladder of failing calls on every refresh
+const g2 = globalThis as unknown as { __ocSpan?: Map<string, number>; __ocFill?: Set<string> }
+const spans = (g2.__ocSpan ??= new Map())
+const filling = (g2.__ocFill ??= new Set())
+
+async function logsOnce(pool: string, a: number, b: number): Promise<Swap[]> {
+  // v4: one PoolManager, filtered by poolId; amounts from the trader's side.
+  // v3-style pools (20-byte address): the pool itself emits; amounts from the pool's side, so flip them.
+  const v3 = pool.length === 42
+  const filter = v3 ? { address: pool, topics: [V3_SWAP] } : { address: V4_MANAGERS, topics: [V4_SWAP, pool] }
+  const raw: any[] = await rawCall('eth_getLogs', [{ ...filter, fromBlock: hex(a), toBlock: hex(b) }], 'user')
+  const k = v3 ? -1n : 1n
+  return raw.map((l) => ({ block: Number(l.blockNumber), ts: Number(l.blockTimestamp ?? 0), tx: String(l.transactionHash), a0: k * int256(word(l.data, 0)), a1: k * int256(word(l.data, 1)), sqrt: word(l.data, 2) }))
+}
+
+/** Swaps in [from, to]: chunks of the span known to work for this pool, in order, halving a chunk that overflows. */
 async function logs(pool: string, from: number, to: number): Promise<Swap[]> {
-  let span = to - from + 1
-  const out: Swap[] = []
-  for (let a = from; a <= to;) {
-    const b = Math.min(a + span - 1, to)
+  const span = Math.min(spans.get(pool) ?? to - from + 1, to - from + 1)
+  const one = async (a: number, b: number): Promise<Swap[]> => {
     try {
-      // v4: one PoolManager, filtered by poolId; amounts from the trader's side.
-      // v3-style pools (20-byte address): the pool itself emits; amounts from the pool's side, so flip them.
-      const v3 = pool.length === 42
-      const filter = v3 ? { address: pool, topics: [V3_SWAP] } : { address: V4_MANAGERS, topics: [V4_SWAP, pool] }
-      const raw: any[] = await rawCall('eth_getLogs', [{ ...filter, fromBlock: hex(a), toBlock: hex(b) }], 'user')
-      const k = v3 ? -1n : 1n
-      for (const l of raw) out.push({ block: Number(l.blockNumber), ts: Number(l.blockTimestamp ?? 0), tx: String(l.transactionHash), a0: k * int256(word(l.data, 0)), a1: k * int256(word(l.data, 1)), sqrt: word(l.data, 2) })
-      a = b + 1
+      const r = await logsOnce(pool, a, b)
+      return r
     } catch (e) {
-      if (span <= 5_000) throw e
-      span = Math.floor(span / 2)
+      if (b - a + 1 <= 5_000) throw e
+      const half = Math.floor((b - a + 1) / 2)
+      spans.set(pool, Math.min(spans.get(pool) ?? Infinity, half))
+      const mid = a + half - 1
+      return [...(await one(a, mid)), ...(await one(mid + 1, b))]
     }
   }
+  const chunks: [number, number][] = []
+  for (let a = from; a <= to; a += span) chunks.push([a, Math.min(a + span - 1, to)])
+  const out: Swap[] = []
+  for (const [a, b] of chunks) out.push(...(await one(a, b)))
   return out
+}
+
+/** ~1 hour of blocks: what a cold chart fetches before answering; the rest is filled in behind it. */
+const QUICK_SPAN = 30_000
+
+/**
+ * Fills a pool's cached swaps back to block `want` in the background, one chunk at a time (the primary RPC answers
+ * parallel getLogs with 429); one fill per pool.
+ */
+function backfill(pool: string, want: number) {
+  const c = cache.get(pool)
+  if (!c || c.from <= want || filling.has(pool)) return
+  filling.add(pool)
+  const end = c.from - 1
+  logs(pool, want, end)
+    .then((older) => { const e = cache.get(pool); if (e && e.from === end + 1) { e.swaps = older.concat(e.swaps); e.from = want } })
+    .catch(() => { /* the next request tries again */ })
+    .finally(() => filling.delete(pool))
 }
 
 /** Swaps of `pool` from `secs` ago up to the latest block; concurrent callers share one fetch. */
@@ -81,18 +115,23 @@ async function swapsSince(pool: string, secs: number): Promise<Swap[]> {
     const latest = Number(await rawCall('eth_blockNumber', [], 'user'))
     const want = Math.max(0, latest - Math.min(secs > 50_000 ? MAX_SPAN_LONG : MAX_SPAN, Math.ceil(secs * BLOCKS_PER_SEC)))
     const c = cache.get(pool)
-    if (c && c.from <= want) {
+    // a known pool: only the new blocks are fetched; older history still missing is filled in behind the answer
+    if (c && (c.from <= want || filling.has(pool))) {
       if (latest > c.to) {
         const fresh = await logs(pool, c.to + 1, latest)
         c.swaps = c.swaps.concat(fresh)
         c.to = latest
       }
       c.at = Date.now()
+      if (c.from > want) backfill(pool, want)
       return c.swaps.filter((s: Swap) => s.block >= want)
     }
-    const swaps = await logs(pool, want, latest)
-    cache.set(pool, { from: want, to: latest, swaps, at: Date.now() })
+    // a cold pool: answer with the last ~hour right away (one fast call), then backfill the rest of the window
+    const quickFrom = Math.max(want, latest - QUICK_SPAN)
+    const swaps = await logs(pool, quickFrom, latest)
+    cache.set(pool, { from: quickFrom, to: latest, swaps, at: Date.now() })
     if (cache.size > 300) for (const [k, v] of cache) if (Date.now() - v.at > 10 * 60_000) cache.delete(k)
+    if (quickFrom > want) backfill(pool, want)
     return swaps
   })()
   jobs.set(pool, job)

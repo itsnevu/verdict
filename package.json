@@ -11,6 +11,7 @@
     "verify:rpc": "tsx scripts/verify-rpc.ts",
     "seed": "tsx scripts/seed-pools.ts",
     "test": "vitest run",
+    "perf": "vitest run --config vitest.perf.config.ts",
     "deploy": "bash scripts/deploy.sh"
   },
   "dependencies": {

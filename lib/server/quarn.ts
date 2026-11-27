@@ -37,11 +37,15 @@ export async function relay(r: Response) {
   return NextResponse.json(body, { status: r.status, headers: { 'cache-control': 'no-store' } });
 }
 
-/** One MCP tools/call on behalf of the dashboard. */
-export async function callTool(name: string, args: Record<string, unknown>) {
+/**
+ * One MCP tools/call on behalf of the dashboard. `session` is the signed-in user's API session token: the API then
+ * charges the call to that user's own daily quota (`user:<wallet>`) instead of the site server's address, which every
+ * visitor would otherwise share. Background work (the warmer) passes none.
+ */
+export async function callTool(name: string, args: Record<string, unknown>, session?: string | null) {
   let r: Response;
   try {
-    r = await api('/mcp', { method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) }, false);
+    r = await api('/mcp', { method: 'POST', headers: session ? { 'x-quarn-session': session } : {}, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) }, false);
   } catch (e) {
     // a timeout is not an outage: say which one it was
     if ((e as Error).name === 'TimeoutError') return fail(504, 'TIMEOUT', 'the Quarn API took longer than 55 s to answer');

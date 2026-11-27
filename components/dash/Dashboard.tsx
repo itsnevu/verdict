@@ -5,16 +5,17 @@ import { BarChart3, Bell, BellOff, Search, Settings, BookOpen, Check, ChevronDow
 import { Mark } from '../Logo';
 import Badge, { labelTone } from '../ui/Badge';
 import BrandLogo from '../BrandLogos';
-import ChainLogo, { CHAINS } from '../ChainLogos';
 import BubbleMap, { type HNode, type HLink, type BundleInfo } from './BubbleMap';
 import TokenPanel, { type MarketFull } from './TokenPanel';
 import { type Candle } from './PriceChart';
 import ProChart from './ProChart';
+import Leaders from './Leaders';
 import Resizer from './Resizer';
 import DeepChecks from './DeepChecks';
 import LaunchRow, { type Pad, type Facts } from './LaunchRow';
+import ChainPicker, { LIVE_CHAINS } from './ChainPicker';
 import ScoreChart, { type Point } from './ScoreChart';
-import { ago, q, readLocal, signOut, tool, usd, writeLocal } from './api';
+import { ago, q, readLocal, signOut, tool, untilReset, usd, writeLocal } from './api';
 import { EXPLORER, sendPrepared, short } from '@/lib/wallet';
 import { brand, docsHref, socials } from '@/lib/site-data';
 
@@ -63,9 +64,19 @@ const LOGOS: Record<string, string> = {
 
 const fmtRaw = (n: number | null) => (n === null ? '—' : Math.abs(n) < 10 ? n.toFixed(2) : Math.round(n).toLocaleString('en-US'));
 
+/** Logos the launchpads and new-pool feeds gave us, by token: DexScreener often has none for a fresh launch. */
+const FEED_IMG = new Map<string, string>();
+const rememberImages = (rows: { address?: string | null; token?: string | null; image: string | null }[] | null | undefined) => {
+  for (const r of rows ?? []) { const a = (r.address ?? r.token)?.toLowerCase(); if (a && r.image) FEED_IMG.set(a, r.image); }
+};
+
 function Avatar({ m, addr, size = 22, pad }: { m?: Market | null; addr: string; size?: number; pad?: Pad | null }) {
-  const src = m?.image ?? LOGOS[addr];
-  const [broken, setBroken] = useState(false);
+  // DexScreener first, then our own logos, then the launchpad's; a source that fails to load moves to the next
+  const srcs = [m?.image, LOGOS[addr], FEED_IMG.get(addr.toLowerCase())].filter((x, i, a): x is string => !!x && a.indexOf(x) === i);
+  const [failed, setFailed] = useState(0);
+  const src = srcs[failed];
+  const broken = !src;
+  const setBroken = (_: boolean) => setFailed((n) => n + 1);
   // eslint-disable-next-line @next/next/no-img-element
   const badge = pad ? <span className="av-pad" title={`Launched on ${pad.name}`} style={{ background: pad.icon ? '#0E0F14' : pad.color }}>{pad.icon ? <img src={pad.icon} alt="" /> : pad.short}</span> : null;
   if (src && !broken) return <span className="av-wrap" style={{ width: size, height: size }}><img src={src} alt="" width={size} height={size} className="cm-av cm-av-img" style={{ width: size, height: size }} onError={() => setBroken(true)} />{badge}</span>;
@@ -89,7 +100,9 @@ export default function Dashboard() {
   const [appr, setAppr] = useState<{ rows?: Approval[]; complete?: boolean; checked?: number; loading?: boolean; retry?: boolean; error?: string }>({});
   // the signed-in wallet: what it holds (valued, the largest ones scored) and the approvals it has given
   const [hold, setHold] = useState<{ rows?: Hold[]; complete?: boolean; loading?: boolean; error?: string }>({});
-  const [wtab, setWtab] = useState<'holdings' | 'approvals'>('holdings');
+  const [wtab, setWtab] = useState<'holdings' | 'approvals' | 'leaders'>('holdings');
+  // chains picked in the sidebar or header picker (they share this); only live chains can be picked
+  const [chains, setChains] = useState<string[]>(LIVE_CHAINS);
   const [showDust, setShowDust] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [gate, setGate] = useState<GateItem[]>([]);
@@ -269,6 +282,22 @@ export default function Dashboard() {
   }, [me]);
   useEffect(() => { loadApprovals(); }, [loadApprovals]);
 
+  // this user's daily quota (quarn_budget costs nothing): shown in the Signed in box, refreshed every minute
+  const [budget, setBudget] = useState<{ quotaUnits: number; usedUnits: number; remainingUnits: number } | null>(null);
+  const loadBudget = useCallback(async () => {
+    if (!me) return;
+    const r = await tool<{ quotaUnits: number; usedUnits: number; remainingUnits: number }>('quarn_budget', {});
+    if (r.data) setBudget(r.data);
+  }, [me]);
+  useEffect(() => {
+    loadBudget();
+    const id = setInterval(() => { if (!document.hidden) loadBudget(); }, 60_000);
+    // any call that ran out of quota refreshes the box at once (api.ts dispatches this)
+    const onSpent = () => loadBudget();
+    window.addEventListener('quarn:quota', onSpent);
+    return () => { clearInterval(id); window.removeEventListener('quarn:quota', onSpent); };
+  }, [loadBudget]);
+
   const loadHoldings = useCallback(async () => {
     if (!me) return;
     setHold({ loading: true }); setShowDust(false);
@@ -285,11 +314,11 @@ export default function Dashboard() {
       return { ...x, priceUsd: pr?.priceUsd ?? null, change24h: pr?.change24h ?? null, image: pr?.image ?? LOGOS[x.token] ?? null, valueUsd: pr?.priceUsd != null && x.amount != null ? pr.priceUsd * x.amount : null };
     }).sort((a, b) => (b.valueUsd ?? -1) - (a.valueUsd ?? -1));
     setHold({ rows, complete: r.data.complete });
-    // Quarn score for the five largest positions, one after another (each is cached on the server)
-    for (const x of rows.filter((y) => !isDust(y) && y.token !== NATIVE).slice(0, 5)) {
+    // Quarn score for the five largest positions, all at once (each is cached on the server); each badge appears as it lands
+    await Promise.all(rows.filter((y) => !isDust(y) && y.token !== NATIVE).slice(0, 5).map(async (x) => {
       const s = await tool<Rating>('quarn_scan_token', { address: x.token });
       if (s.data) setHold((h) => ({ ...h, rows: h.rows?.map((y) => (y.token === x.token ? { ...y, score: s.data!.score, label: s.data!.label } : y)) }));
-    }
+    }));
   }, [me]);
   useEffect(() => { loadHoldings(); }, [loadHoldings]);
 
@@ -319,9 +348,20 @@ export default function Dashboard() {
     const id = setInterval(() => { if (!document.hidden) loadLive(); }, 10_000);
     return () => clearInterval(id);
   }, [ready, loadLive]);
+  // the feed and the pairs paint at once from this browser's last copy, then refresh (and keep refreshing) from the server
+  useEffect(() => {
+    const feed = readLocal<{ new: Launch[]; stretch: Launch[]; migrated: Launch[] } | null>('quarn.feed', null);
+    const pairs = readLocal<NewPool[] | null>('quarn.pairs', null);
+    if (feed?.new) { rememberImages([...feed.new, ...feed.stretch, ...feed.migrated]); setLaunches((cur) => cur ?? feed); }
+    if (Array.isArray(pairs)) setPools((cur) => cur ?? pairs);
+  }, []);
   useEffect(() => {
     if (!ready) return;
-    const tick = () => { if (document.hidden) return; q<NewPool[]>('/newpools').then((r) => { if (r.data) setPools(r.data); }); q<{ new: Launch[]; stretch: Launch[]; migrated: Launch[] }>('/launches').then((r) => { if (r.data) { setLaunches(r.data); setLaunchErr(null); } else if (r.error) setLaunchErr(r.error.message); }); };
+    const tick = () => {
+      if (document.hidden) return;
+      q<NewPool[]>('/newpools').then((r) => { if (r.data) { rememberImages(r.data); setPools(r.data); writeLocal('quarn.pairs', r.data); } });
+      q<{ new: Launch[]; stretch: Launch[]; migrated: Launch[] }>('/launches').then((r) => { if (r.data) { rememberImages([...r.data.new, ...r.data.stretch, ...r.data.migrated]); setLaunches(r.data); setLaunchErr(null); writeLocal('quarn.feed', r.data); } else if (r.error) setLaunchErr(r.error.message); });
+    };
     tick();
     const id = setInterval(tick, 30_000);
     return () => clearInterval(id);
@@ -512,12 +552,7 @@ export default function Dashboard() {
           })}
         </ul>
         <p className="cm-h">Chains</p>
-        <ul className="db-chains">
-          <li><button type="button" className="on"><BrandLogo name="elysium" size={14} /> {brand.chain}</button></li>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <li><button type="button" disabled><img src="/chains/hype.png" alt="" width={14} height={14} className="chain-img" /> Hyperliquid<span className="auth-soon">Soon</span></button></li>
-          {CHAINS.map((c) => <li key={c}><button type="button" disabled><ChainLogo name={c} size={14} /> {({ robinhood: 'Robinhood', solana: 'Solana', ethereum: 'Ethereum', bnb: 'BNB Chain', base: 'Base' })[c]}<span className="auth-soon">Soon</span></button></li>)}
-        </ul>
+        <ChainPicker side sel={chains} onChange={setChains} />
         <p className="cm-h">Menu</p>
         <nav className="cm-navl db-nav">
           <Link href="/app" aria-current="page"><Gauge aria-hidden /> Overview</Link>
@@ -538,6 +573,17 @@ export default function Dashboard() {
         <div className="cm-budget db-me">
           <span className="cm-h">Signed in</span>
           <b className="db-addr">{me ? short(me) : '…'}</b>
+          {budget && (() => {
+            const left = Math.max(0, budget.remainingUnits);
+            const pct = budget.quotaUnits ? Math.min(100, (left / budget.quotaUnits) * 100) : 0;
+            return (
+              <div className={`db-quota ${pct <= 10 ? 'low' : ''}`} title="Every check, scan and wallet read costs units from your daily quota. Unused units do not carry over.">
+                <div className="db-quota-row"><span>Daily quota</span><b>{Math.round(left)} / {budget.quotaUnits}</b></div>
+                <div className="db-quota-bar" role="meter" aria-label="Daily quota left" aria-valuemin={0} aria-valuemax={budget.quotaUnits} aria-valuenow={Math.round(left)}><i style={{ width: `${pct}%` }} /></div>
+                <small>{left > 0 ? `units left · resets in ${untilReset()}` : `Used up · resets in ${untilReset()} (00:00 UTC)`}</small>
+              </div>
+            );
+          })()}
           <button type="button" className="db-out" onClick={signOut}><LogOut aria-hidden /> Log out</button>
         </div>
       </aside>
@@ -560,13 +606,7 @@ export default function Dashboard() {
             {watch.map((a) => <option key={a} value={a}>{toks[a]?.market?.symbol ?? short(a)}</option>)}
           </select>
           <div className="cm-stats">{stats.map((s) => <div key={s.k} className="cm-stat"><small>{s.k}</small><b>{s.v}</b></div>)}</div>
-          <details className="db-chain">
-            <summary aria-label="Chain"><BrandLogo name="elysium" size={13} /> {brand.chain}</summary>
-            <ul>
-              <li><button type="button" className="on"><BrandLogo name="elysium" size={13} /> {brand.chain}<Check aria-hidden /></button></li>
-              {CHAINS.map((c) => <li key={c}><button type="button" disabled><ChainLogo name={c} size={13} /> {({ robinhood: 'Robinhood', solana: 'Solana', ethereum: 'Ethereum', bnb: 'BNB Chain', base: 'Base' })[c]}<span className="auth-soon">Soon</span></button></li>)}
-            </ul>
-          </details>
+          <ChainPicker sel={chains} onChange={setChains} />
           <div className="cm-tf" role="group" aria-label="History window">
             {TF.map((x) => <button type="button" key={x.k} className={hours === x.h ? 'on' : ''} aria-pressed={hours === x.h} onClick={() => setHours(x.h)}>{x.k}</button>)}
           </div>
@@ -665,10 +705,11 @@ export default function Dashboard() {
                 <button type="button" role="tab" aria-selected={wtab === 'approvals'} className={wtab === 'approvals' ? 'on' : ''} onClick={() => setWtab('approvals')}>
                   Approvals{appr.rows && <span className={appr.rows.some((a) => a.risk === 'high') ? 'bad' : ''}>{appr.rows.length}</span>}
                 </button>
+                <button type="button" role="tab" aria-selected={wtab === 'leaders'} className={wtab === 'leaders' ? 'on' : ''} onClick={() => setWtab('leaders')}>Leaders</button>
               </div>
-              <button type="button" className="db-mini" onClick={wtab === 'holdings' ? loadHoldings : loadApprovals} disabled={wtab === 'holdings' ? hold.loading : appr.loading} aria-label={wtab === 'holdings' ? 'Reload holdings' : 'Reload approvals'}><RefreshCw aria-hidden /></button>
+              {wtab !== 'leaders' && <button type="button" className="db-mini" onClick={wtab === 'holdings' ? loadHoldings : loadApprovals} disabled={wtab === 'holdings' ? hold.loading : appr.loading} aria-label={wtab === 'holdings' ? 'Reload holdings' : 'Reload approvals'}><RefreshCw aria-hidden /></button>}
             </div>
-            {wtab === 'holdings' ? (
+            {wtab === 'leaders' ? <Leaders me={me} /> : wtab === 'holdings' ? (
               hold.loading ? <p className="db-empty">Reading every token {me ? short(me) : 'your wallet'} holds on {brand.chain}…</p>
               : hold.error ? (
                 <div className="db-empty">
