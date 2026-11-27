@@ -8,13 +8,14 @@ export type HLink = { a: string; b: string; transfers: number };
 export type BundleWallet = { address: string; share: number; funder: string | null; block: string | null; bundled: boolean; sameFunder: boolean };
 export type BundleInfo = { launchBlock: string; earlyBuyers: number; bundles: { block: string; wallets: string[]; sameTx: boolean }[]; clusters: { funder: string; wallets: string[] }[]; wallets: BundleWallet[]; heldShare: number; verdict: 'clean' | 'light' | 'moderate' | 'heavy' } | null;
 
-type Kind = 'bundle' | 'funder' | 'cluster' | 'contract' | 'holder';
+type Kind = 'bundle' | 'funder' | 'cluster' | 'pool' | 'contract' | 'holder';
 type N = HNode & { kind: Kind; group: number; r: number; x: number; y: number; vx: number; vy: number; fixed: boolean };
 
 const W = 900, H = 520;
-const CLUSTER = ['#2FE3AC', '#5C8DFF', '#FFAA46', '#C8E05A', '#FF7AC6', '#9C7BFF'];
-const COLOR: Record<Exclude<Kind, 'cluster'>, string> = { bundle: '#FF4D5E', funder: '#FF4D5E', contract: '#7A8092', holder: '#5A6072' };
-const KIND_LABEL: Record<Kind, string> = { bundle: 'Launch bundler', funder: 'Funded several launch buyers', cluster: 'Linked holders', contract: 'Contract or pool', holder: 'Holder, no links' };
+// no pink here: pink is the Uniswap pool
+const CLUSTER = ['#2FE3AC', '#5C8DFF', '#FFAA46', '#C8E05A', '#5CC8FF', '#9C7BFF'];
+const COLOR: Record<Exclude<Kind, 'cluster'>, string> = { bundle: '#FF4D5E', funder: '#FF4D5E', pool: '#FF007A', contract: '#7A8092', holder: '#5A6072' };
+const KIND_LABEL: Record<Kind, string> = { bundle: 'Launch bundler', funder: 'Funded several launch buyers', cluster: 'Linked holders', pool: 'Uniswap pool', contract: 'Contract', holder: 'Holder, no links' };
 
 // Contracts that hold liquidity for every pool on Elysium: never a person, so never a whale or a bundler
 const KNOWN: Record<string, string> = {
@@ -26,7 +27,8 @@ const KIND_HELP: Record<Kind, string> = {
   bundle: 'Bought in the first ~60 s together with other wallets (same block or same funder). Likely one buyer split into many.',
   funder: 'Sent HYPE to several launch buyers right before they bought. Red arrows point to the wallets it funded.',
   cluster: 'Holders that moved tokens between each other. Each color is one group; arrows show the direction tokens moved.',
-  contract: 'A contract, not a person: the liquidity pool, a locker or the token itself. Usually fine to hold a lot.',
+  pool: 'The liquidity the token trades against (Uniswap PoolManager or a pair). Not a person: a big share here is normal.',
+  contract: 'A contract, not a person: a locker, a router or the token itself. Usually fine to hold a lot.',
   holder: 'A normal wallet with no links to other top holders.',
 }
 const nameOf = (n: HNode) => KNOWN[n.address.toLowerCase()] ?? (n.label === 'token contract' ? 'Token contract' : null)
@@ -58,7 +60,8 @@ export default function BubbleMap({ nodes: base, links: baseLinks, bundle }: { n
     const linked = new Set(links.flatMap((l) => [l.a, l.b]));
     const max = Math.max(...all.map((n) => n.share), 0.0001);
     const list: N[] = all.map((n, i) => {
-      const kind: Kind = KNOWN[n.address.toLowerCase()] ? 'contract' : funders.has(n.address) ? 'funder' : flagged.has(n.address) ? 'bundle' : n.isContract ? 'contract' : linked.has(n.address) ? 'cluster' : 'holder';
+      const known = KNOWN[n.address.toLowerCase()];
+      const kind: Kind = known ? (known.startsWith('Uniswap') ? 'pool' : 'contract') : funders.has(n.address) ? 'funder' : flagged.has(n.address) ? 'bundle' : n.isContract ? 'contract' : linked.has(n.address) ? 'cluster' : 'holder';
       const root = find(n.address);
       if (kind === 'cluster' && !gid.has(root)) gid.set(root, gid.size + 1);
       const a = (i / Math.max(1, all.length)) * Math.PI * 2;
@@ -160,7 +163,7 @@ export default function BubbleMap({ nodes: base, links: baseLinks, bundle }: { n
   }, [focus, links]);
   const selected = sel ? at.get(sel) : null;
   // bottom line: only real wallets count, pools, lockers and the token itself are left out
-  const people = ns.filter((n) => n.kind !== 'contract' && n.kind !== 'funder');
+  const people = ns.filter((n) => n.kind !== 'contract' && n.kind !== 'pool' && n.kind !== 'funder');
   const top = people.reduce((m, n) => Math.max(m, n.share), 0);
   const linkedShare = people.filter((n) => n.kind === 'cluster' || n.kind === 'bundle').reduce((t, n) => t + n.share, 0);
   const bundled = bundle?.heldShare ?? 0;
@@ -174,7 +177,7 @@ export default function BubbleMap({ nodes: base, links: baseLinks, bundle }: { n
   const verdictWhy = reasons.length ? `${reasons.join(', ')}.` : `No wallet above 5%, bundlers hold ${pct(bundled)}, linked wallets ${pct(linkedShare)}. Pools and contracts are not counted.`;
 
   const ranked = [...ns].filter((n) => n.kind !== 'funder').sort((a, b) => b.share - a.share).slice(0, 12);
-  const kinds = (['bundle', 'cluster', 'holder', 'contract'] as Kind[]).filter((k) => ns.some((n) => n.kind === k));
+  const kinds = (['bundle', 'cluster', 'holder', 'pool', 'contract'] as Kind[]).filter((k) => ns.some((n) => n.kind === k));
 
   return (
     <div className={`bm ${full ? 'bm-full' : ''}`}>
