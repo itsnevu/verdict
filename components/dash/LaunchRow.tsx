@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { BadgeCheck, ChefHat, Crosshair, Crown, Globe, Plus, Send } from 'lucide-react';
+import { ChefHat, Crosshair, Crown, Globe, Plus, Send } from 'lucide-react';
 
 export type Pad = { name: string; short: string; color: string; icon: string | null };
 export type Row = {
@@ -69,7 +69,7 @@ export default function LaunchRow({ r, onPick, onFacts }: { r: Row; onPick: () =
             <span className={facts.top10 != null && facts.top10 >= 30 ? 'warn' : ''} title="Top 10 holders' share (pools and contracts excluded)"><Crown aria-hidden />{p(facts.top10)}</span>
             <span className={facts.dev != null && facts.dev >= 5 ? 'warn' : ''} title="Creator still holds"><ChefHat aria-hidden />{p(facts.dev)}</span>
             <span className={facts.snipers != null && facts.snipers >= 5 ? 'warn' : ''} title={`${facts.snipersCount} first-block buyers still hold`}><Crosshair aria-hidden />{p(facts.snipers)}</span>
-            <span className={facts.paid ? 'ok' : 'off'} title={facts.paid ? 'Paid DexScreener profile' : 'No paid DexScreener profile'}><BadgeCheck aria-hidden />{facts.paid ? 'Paid' : 'Unpaid'}</span>
+            <span className={facts.paid ? 'ok' : 'off'} title={facts.paid ? 'Paid DexScreener profile' : 'No paid DexScreener profile'}><img className="lr-ds" src="/api/quarn/img?u=https%3A%2F%2Fdexscreener.com%2Ffavicon.png" alt="" width={12} height={12} />{facts.paid ? 'Paid' : 'Unpaid'}</span>
           </> : <span className="lr-fload" aria-label="Loading token facts" />}
         </span>
       </span>

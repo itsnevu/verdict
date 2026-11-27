@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ExternalLink, Maximize2, Minimize2, RotateCcw, X } from 'lucide-react';
+import { ExternalLink, HelpCircle, Maximize2, Minimize2, RotateCcw, ShieldAlert, X } from 'lucide-react';
 import { EXPLORER, short } from '@/lib/wallet';
 
 export type HNode = { address: string; share: number; isContract: boolean; label: string | null };
@@ -15,6 +15,21 @@ const W = 900, H = 520;
 const CLUSTER = ['#2FE3AC', '#5C8DFF', '#FFAA46', '#C8E05A', '#FF7AC6', '#9C7BFF'];
 const COLOR: Record<Exclude<Kind, 'cluster'>, string> = { bundle: '#FF4D5E', funder: '#FF4D5E', contract: '#7A8092', holder: '#5A6072' };
 const KIND_LABEL: Record<Kind, string> = { bundle: 'Launch bundler', funder: 'Funded several launch buyers', cluster: 'Linked holders', contract: 'Contract or pool', holder: 'Holder, no links' };
+
+// Contracts that hold liquidity for every pool on Elysium: never a person, so never a whale or a bundler
+const KNOWN: Record<string, string> = {
+  '0xe2e105d3f7209a9da11f83ccf3e7398a753823f1': 'Uniswap v4 pools',
+  '0x5c54a7293d96b11a29a0256ee8dfdbc3059637da': 'Uniswap v4 pools',
+  '0x000000000000000000000000000000000000dead': 'Burned',
+}
+const KIND_HELP: Record<Kind, string> = {
+  bundle: 'Bought in the first ~60 s together with other wallets (same block or same funder). Likely one buyer split into many.',
+  funder: 'Sent HYPE to several launch buyers right before they bought. Red arrows point to the wallets it funded.',
+  cluster: 'Holders that moved tokens between each other. Each color is one group; arrows show the direction tokens moved.',
+  contract: 'A contract, not a person: the liquidity pool, a locker or the token itself. Usually fine to hold a lot.',
+  holder: 'A normal wallet with no links to other top holders.',
+}
+const nameOf = (n: HNode) => KNOWN[n.address.toLowerCase()] ?? (n.label === 'token contract' ? 'Token contract' : null)
 
 const colorOf = (n: N) => (n.kind === 'cluster' ? CLUSTER[(n.group - 1) % CLUSTER.length]! : COLOR[n.kind]);
 const pct = (v: number) => (v >= 1 ? `${v.toFixed(1)}%` : v >= 0.01 ? `${v.toFixed(2)}%` : '<0.01%');
@@ -43,7 +58,7 @@ export default function BubbleMap({ nodes: base, links: baseLinks, bundle }: { n
     const linked = new Set(links.flatMap((l) => [l.a, l.b]));
     const max = Math.max(...all.map((n) => n.share), 0.0001);
     const list: N[] = all.map((n, i) => {
-      const kind: Kind = funders.has(n.address) ? 'funder' : flagged.has(n.address) ? 'bundle' : n.isContract ? 'contract' : linked.has(n.address) ? 'cluster' : 'holder';
+      const kind: Kind = KNOWN[n.address.toLowerCase()] ? 'contract' : funders.has(n.address) ? 'funder' : flagged.has(n.address) ? 'bundle' : n.isContract ? 'contract' : linked.has(n.address) ? 'cluster' : 'holder';
       const root = find(n.address);
       if (kind === 'cluster' && !gid.has(root)) gid.set(root, gid.size + 1);
       const a = (i / Math.max(1, all.length)) * Math.PI * 2;
@@ -104,6 +119,11 @@ export default function BubbleMap({ nodes: base, links: baseLinks, bundle }: { n
   const [hover, setHover] = useState<string | null>(null);
   const [sel, setSel] = useState<string | null>(null);
   const [full, setFull] = useState(false);
+  // both overlay cards can be closed; the choice is remembered in this browser
+  const [showLegend, setShowLegend] = useState(true);
+  const [showBundle, setShowBundle] = useState(true);
+  useEffect(() => { try { setShowLegend(localStorage.getItem('quarn.bm.legend') !== '0'); setShowBundle(localStorage.getItem('quarn.bm.bundle') !== '0'); } catch {} }, []);
+  const toggle = (k: 'legend' | 'bundle', v: boolean) => { (k === 'legend' ? setShowLegend : setShowBundle)(v); try { localStorage.setItem(`quarn.bm.${k}`, v ? '1' : '0'); } catch {} };
 
   const onDown = (e: React.PointerEvent, node?: N) => {
     e.stopPropagation();
@@ -139,6 +159,20 @@ export default function BubbleMap({ nodes: base, links: baseLinks, bundle }: { n
     return s;
   }, [focus, links]);
   const selected = sel ? at.get(sel) : null;
+  // bottom line: only real wallets count, pools, lockers and the token itself are left out
+  const people = ns.filter((n) => n.kind !== 'contract' && n.kind !== 'funder');
+  const top = people.reduce((m, n) => Math.max(m, n.share), 0);
+  const linkedShare = people.filter((n) => n.kind === 'cluster' || n.kind === 'bundle').reduce((t, n) => t + n.share, 0);
+  const bundled = bundle?.heldShare ?? 0;
+  const reasons: string[] = [];
+  let tone: 'good' | 'warn' | 'bad' = 'good';
+  const flag = (t: 'warn' | 'bad', why: string) => { reasons.push(why); if (t === 'bad' || tone === 'good') tone = t; };
+  if (top >= 10) flag('bad', `one wallet holds ${pct(top)}`); else if (top >= 5) flag('warn', `largest wallet holds ${pct(top)}`);
+  if (bundled >= 10) flag('bad', `launch bundlers still hold ${pct(bundled)}`); else if (bundled >= 3) flag('warn', `launch bundlers still hold ${pct(bundled)}`);
+  if (linkedShare >= 20) flag('bad', `linked wallets hold ${pct(linkedShare)} together`); else if (linkedShare >= 10) flag('warn', `linked wallets hold ${pct(linkedShare)} together`);
+  const verdictText = tone === 'good' ? 'Looks healthy' : tone === 'warn' ? 'Some caution' : 'Risky holder spread';
+  const verdictWhy = reasons.length ? `${reasons.join(', ')}.` : `No wallet above 5%, bundlers hold ${pct(bundled)}, linked wallets ${pct(linkedShare)}. Pools and contracts are not counted.`;
+
   const ranked = [...ns].filter((n) => n.kind !== 'funder').sort((a, b) => b.share - a.share).slice(0, 12);
   const kinds = (['bundle', 'cluster', 'holder', 'contract'] as Kind[]).filter((k) => ns.some((n) => n.kind === k));
 
@@ -174,7 +208,7 @@ export default function BubbleMap({ nodes: base, links: baseLinks, bundle }: { n
                 {n.kind === 'funder' && <circle r={4} fill={c} />}
                 {n.r >= 16 && <text className="bm-pct" textAnchor="middle" dy="4">{pct(n.share)}</text>}
                 {(n.r >= 16 || n.kind === 'funder' || isSel || hover === n.address) && (
-                  <text className="bm-lab" textAnchor="middle" y={n.r + 13}>{n.kind === 'funder' ? 'funder' : n.label === 'token contract' ? 'token' : short(n.address)}</text>
+                  <text className="bm-lab" textAnchor="middle" y={n.r + 13}>{n.kind === 'funder' ? 'funder' : nameOf(n) ?? short(n.address)}</text>
                 )}
               </g>
             );
@@ -182,14 +216,25 @@ export default function BubbleMap({ nodes: base, links: baseLinks, bundle }: { n
         </g>
       </svg>
 
-      <ul className="bm-legend">
-        {kinds.map((k) => <li key={k}><i style={{ background: k === 'cluster' ? CLUSTER[0] : COLOR[k as Exclude<Kind, 'cluster'>] }} />{KIND_LABEL[k]}</li>)}
-        <li className="bm-hint">Drag bubbles · scroll to zoom · drag the background to pan · click for details</li>
-      </ul>
+      <div className={`bm-sum t-${tone}`} role="status">
+        <b>{verdictText}</b>
+        <span>{verdictWhy}</span>
+      </div>
 
-      {bundle !== undefined && (
+      {!showLegend && <button type="button" className="bm-pill bm-pill-legend" onClick={() => toggle('legend', true)}><HelpCircle aria-hidden />How to read</button>}
+      {showLegend && <ul className="bm-legend">
+        <li className="bm-close-row"><button type="button" className="bm-close" onClick={() => toggle('legend', false)} aria-label="Close guide"><X aria-hidden /></button></li>
+        <li className="bm-lh"><b>How to read this</b><span>Bubble size = share of supply · arrows = tokens or HYPE moving between wallets</span></li>
+        {kinds.map((k) => <li key={k}><i style={{ background: k === 'cluster' ? `conic-gradient(${CLUSTER.slice(0, 4).join(',')})` : COLOR[k as Exclude<Kind, 'cluster'>] }} /><span><b>{KIND_LABEL[k]}</b>{KIND_HELP[k]}</span></li>)}
+        <li className="bm-hint">Drag bubbles · scroll to zoom · drag the background to pan · click a bubble for details</li>
+      </ul>}
+
+      {bundle !== undefined && !showBundle && (
+        <button type="button" className={`bm-pill bm-pill-bundle v-${bundle?.verdict ?? 'na'}`} onClick={() => toggle('bundle', true)}><ShieldAlert aria-hidden />Bundlers {bundle ? `${bundle.heldShare}% · ${bundle.verdict.toUpperCase()}` : 'N/A'}</button>
+      )}
+      {bundle !== undefined && showBundle && (
         <div className={`bm-bundle v-${bundle?.verdict ?? 'na'}`}>
-          <div className="bm-bh"><b>Bundler check</b><span>{bundle ? bundle.verdict.toUpperCase() : 'N/A'}</span></div>
+          <div className="bm-bh"><b>Bundler check</b><span>{bundle ? bundle.verdict.toUpperCase() : 'N/A'}</span><button type="button" className="bm-close" onClick={() => toggle('bundle', false)} aria-label="Close bundler check"><X aria-hidden /></button></div>
           {bundle ? <>
             <p className="bm-big">{bundle.heldShare}%<small> of supply still held by launch bundlers</small></p>
             <ul>
@@ -205,7 +250,7 @@ export default function BubbleMap({ nodes: base, links: baseLinks, bundle }: { n
       <ol className="bm-list">
         {ranked.map((n, i) => (
           <li key={n.address} className={focus === n.address ? 'on' : ''} onMouseEnter={() => setHover(n.address)} onMouseLeave={() => setHover(null)} onClick={() => setSel(n.address)}>
-            <span className="rk">{i + 1}</span><i style={{ background: colorOf(n) }} /><span className="ad">{n.label === 'token contract' ? 'token contract' : short(n.address)}</span><b>{pct(n.share)}</b>
+            <span className="rk">{i + 1}</span><i style={{ background: colorOf(n) }} /><span className="ad">{nameOf(n) ?? short(n.address)}</span><b>{pct(n.share)}</b>
           </li>
         ))}
       </ol>
@@ -213,7 +258,8 @@ export default function BubbleMap({ nodes: base, links: baseLinks, bundle }: { n
       {selected && (
         <div className="bm-card">
           <button type="button" className="bm-x" onClick={() => setSel(null)} aria-label="Close"><X aria-hidden /></button>
-          <p className="bm-ck"><i style={{ background: colorOf(selected) }} />{KIND_LABEL[selected.kind]}</p>
+          <p className="bm-ck"><i style={{ background: colorOf(selected) }} />{nameOf(selected) ?? KIND_LABEL[selected.kind]}</p>
+          <p className="bm-cm">{KIND_HELP[selected.kind]}</p>
           <p className="bm-ca">{short(selected.address)}</p>
           {selected.kind !== 'funder' && <p><b>{pct(selected.share)}</b> of supply</p>}
           <p className="bm-cm">{links.filter((l) => l.a === selected.address || l.b === selected.address).length} connection(s){selected.label && selected.label !== 'funder' ? ` · ${selected.label}` : ''}</p>

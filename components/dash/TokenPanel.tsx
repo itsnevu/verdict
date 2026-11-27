@@ -5,7 +5,7 @@ import { ExternalLink, Globe } from 'lucide-react';
 export type Win = { k: 'm5' | 'h1' | 'h6' | 'h24'; change: number | null; volume: number | null; buys: number | null; sells: number | null };
 export type MarketFull = {
   symbol: string | null; name?: string; priceUsd?: number | null; priceNative?: number | null; liquidityUsd?: number | null; marketCap?: number | null; fdv?: number | null;
-  quote?: string; dex?: string; version?: string | null; url?: string; image?: string | null; header?: string | null;
+  quote?: string; quoteAddress?: string | null; pair?: string; dex?: string; version?: string | null; url?: string; image?: string | null; header?: string | null;
   websites?: { url: string; label: string }[]; socials?: { url: string; type: string }[]; windows?: Win[];
 };
 

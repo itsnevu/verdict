@@ -10,6 +10,7 @@ import BubbleMap, { type HNode, type HLink, type BundleInfo } from './BubbleMap'
 import TokenPanel, { type MarketFull } from './TokenPanel';
 import { type Candle } from './PriceChart';
 import ProChart from './ProChart';
+import Resizer from './Resizer';
 import LaunchRow, { type Pad, type Facts } from './LaunchRow';
 import ScoreChart, { type Point } from './ScoreChart';
 import { ago, q, readLocal, signOut, tool, usd, writeLocal } from './api';
@@ -24,7 +25,14 @@ type Tx = { chainId: number; from: string; to: string; data: string; value: stri
 type GateItem = Tx & { id: string; state: 'waiting' | 'signing' | 'sent' | 'declined' | 'failed'; hash?: string; note?: string };
 type Tax = { buyTax: number | null; sellTax: number | null; samples: { taxedBuys: number; taxedSells: number; untaxedBuys: number; untaxedSells: number } };
 type Tok = { market?: Market | null; rating?: Rating | null; tax?: Tax | null; loading?: boolean; error?: string };
-const taxTxt = (t?: Tax | null) => (!t ? '…' : `${t.buyTax === null ? '–' : `${t.buyTax}%`} / ${t.sellTax === null ? '–' : `${t.sellTax}%`}`);
+// effective tax = fee declared by the launchpad (Montra charges it inside the v4 hook, invisible to transfers)
+// + any transfer tax we observe on real swaps
+const effTax = (t?: Tax | null, fee?: number | null) => {
+  if (!t && fee == null) return null;
+  const f = fee ?? 0;
+  return { buy: t?.buyTax == null ? (fee == null ? null : f) : +(t.buyTax + f).toFixed(2), sell: t?.sellTax == null ? (fee == null ? null : f) : +(t.sellTax + f).toFixed(2) };
+};
+const taxTxt = (t?: Tax | null, fee?: number | null) => { const e = effTax(t, fee); return !e ? '…' : `${e.buy === null ? '–' : `${e.buy}%`} / ${e.sell === null ? '–' : `${e.sell}%`}`; };
 
 const DEFAULT_WATCH = [
   '0xe45a355d9e9cad2ad85f2d03e3ee3102a036acf0', // KNTQ
@@ -88,11 +96,12 @@ export default function Dashboard() {
     return () => clearInterval(id);
   }, []);
   // launchpad that minted each watched token (traced onchain, cached server-side)
-  const [pads, setPads] = useState<Record<string, Pad | null>>({});
+  const [pads, setPads] = useState<Record<string, (Pad & { taxPct?: number | null }) | null>>({});
+  const padFee = (a: string) => pads[a]?.taxPct ?? null;
   useEffect(() => {
     for (const a of watch) if (!(a in pads)) {
       setPads((p) => ({ ...p, [a]: null }));
-      q<Pad | null>(`/pad/${a}`).then((r) => setPads((p) => ({ ...p, [a]: r.data ?? null })));
+      q<(Pad & { taxPct?: number | null }) | null>(`/pad/${a}?v=2`).then((r) => setPads((p) => ({ ...p, [a]: r.data ?? null })));
     }
   }, [watch, pads]);
   const [live, setLive] = useState<{ addr?: string; candles?: Candle[]; trades?: Trade[]; quote?: string; pool?: string; error?: string; at?: number }>({});
@@ -103,15 +112,21 @@ export default function Dashboard() {
   const [ltab, setLtab] = useState<'new' | 'stretch' | 'migrated' | 'pairs'>('new');
   const [launchErr, setLaunchErr] = useState<string | null>(null);
   // BasedBot-style filters for the launch lists; facts arrive per row
-  const [lf, setLf] = useState<{ maxTax: number | null; minHolders: number; paid: boolean; safe: boolean }>({ maxTax: null, minHolders: 0, paid: false, safe: false });
+  const [lf, setLf] = useState<{ maxTax: number | null; minHolders: number; paid: boolean; safe: boolean; pad: string | null }>({ maxTax: null, minHolders: 0, paid: false, safe: false, pad: null });
   const [lfOpen, setLfOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
   const facts = useRef<Record<string, Facts>>({});
   const [, factsTick] = useState(0);
-  const keep = (token: string, tax: number | null | undefined, holders: number | null | undefined) => {
+  // DEX Paid status for the fresh launches, polled every 30 s (shared server cache)
+  const [paidMap, setPaidMap] = useState<Record<string, boolean>>({});
+  const [toasts, setToasts] = useState<{ id: string; token: string; symbol: string; image: string | null }[]>([]);
+  const padName = (p: Pad | null | undefined) => p?.name ?? 'Other';
+  const keep = (token: string, tax: number | null | undefined, holders: number | null | undefined, pad?: Pad | null) => {
+    if (lf.pad && padName(pad) !== lf.pad) return false;
+    if (lf.paid && !(paidMap[token] ?? facts.current[token]?.paid)) return false;
     if (lf.maxTax !== null && tax != null && tax > lf.maxTax) return false;
     if (lf.minHolders && (holders ?? 0) < lf.minHolders) return false;
     const f = facts.current[token];
-    if (lf.paid && f && !f.paid) return false;
     if (lf.safe && f && ((f.top10 ?? 0) >= 30 || (f.dev ?? 0) >= 5 || (f.snipers ?? 0) >= 5)) return false;
     return true;
   };
@@ -154,7 +169,7 @@ export default function Dashboard() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [launches]);
 
-  const lfCount = (lf.maxTax !== null ? 1 : 0) + (lf.minHolders ? 1 : 0) + (lf.paid ? 1 : 0) + (lf.safe ? 1 : 0);
+  const lfCount = (lf.pad ? 1 : 0) + (lf.maxTax !== null ? 1 : 0) + (lf.minHolders ? 1 : 0) + (lf.paid ? 1 : 0) + (lf.safe ? 1 : 0);
   const [map, setMap] = useState<{ addr?: string; nodes?: HNode[]; links?: HLink[]; top10?: number; bundle?: BundleInfo; loading?: boolean; error?: string }>({});
 
   // ── boot: session, saved watchlist and rules ──
@@ -286,6 +301,9 @@ export default function Dashboard() {
     setMap(r.data ? { addr: sel, nodes: r.data.nodes, links: r.data.links, top10: r.data.top10Share, bundle: r.data.bundle ?? null } : { addr: sel, error: r.error?.message ?? 'Could not map holders' });
   }, [sel, map.addr, map.nodes, map.loading]);
   useEffect(() => { if (ready && view === 'map') loadMap(); }, [ready, view, loadMap]);
+  // warm the bubble map in the background right after a token opens, so the tab is instant when clicked
+  useEffect(() => { if (!ready) return; const id = setTimeout(() => loadMap(), 1200); return () => clearTimeout(id); // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, sel]);
   // every new rating is a new stored point: refresh the timeline when one lands
   const stamp = rating?.evaluatedAt;
   useEffect(() => { if (ready && stamp) loadHist(); }, [ready, stamp, loadHist]);
@@ -333,12 +351,65 @@ export default function Dashboard() {
     { k: 'Confidence', v: rating ? rating.confidence.toFixed(2) : '—' },
     { k: 'Liquidity', v: usd(market?.liquidityUsd) },
     { k: 'Price', v: usd(market?.priceUsd) },
-    { k: 'Tax B/S', v: taxTxt(cur?.tax) },
+    { k: 'Tax B/S', v: taxTxt(cur?.tax, padFee(sel)) },
     { k: '24h', v: market?.change24h === null || market?.change24h === undefined ? '—' : `${market.change24h > 0 ? '+' : ''}${market.change24h.toFixed(1)}%` },
-  ], [rating, market, cur?.tax]);
+  ], [rating, market, cur?.tax, pads, sel]);
+
+  // every launchpad present in the data gets a chip, unknown ones included, so no runner is filtered out by default
+  const padsSeen = useMemo(() => {
+    const m = new Map<string, [string, Pad | null, number]>();
+    const add = (p: Pad | null | undefined) => { const n = padName(p); const x = m.get(n); m.set(n, [n, p ?? null, (x?.[2] ?? 0) + 1]); };
+    for (const l of [...(launches?.new ?? []), ...(launches?.stretch ?? []), ...(launches?.migrated ?? [])]) add(l.pad);
+    for (const p of pools ?? []) if (p.token) add(p.pad);
+    return [...m.values()].sort((a, b) => (a[0] === 'Other' ? 1 : b[0] === 'Other' ? -1 : b[2] - a[2]));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [launches, pools]);
+
+  // poll DEX Paid for New + Stretch; a flip from unpaid to paid shows a toast for 30 s (and a browser alert when on)
+  const paidSeen = useRef<Record<string, boolean> | null>(null);
+  useEffect(() => {
+    if (!launches) return;
+    const list = [...launches.new, ...launches.stretch].slice(0, 20);
+    if (!list.length) return;
+    let live = true;
+    const run = () => {
+      if (document.hidden) return;
+      fetch(`/api/quarn/paid?tokens=${list.map((l) => l.address).join(',')}`).then((r) => r.json()).then((j: { data?: Record<string, { paid: boolean }> }) => {
+        if (!live || !j.data) return;
+        const now: Record<string, boolean> = {};
+        for (const [a, v] of Object.entries(j.data)) now[a] = v.paid;
+        const prev = paidSeen.current;
+        for (const l of list) {
+          if (!now[l.address] || !prev || prev[l.address] !== false) continue;
+          const id = `${l.address}-${Date.now()}`;
+          setToasts((t) => [...t, { id, token: l.address, symbol: l.symbol, image: l.image }].slice(-4));
+          setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 30_000);
+          notify(`${l.symbol} paid DexScreener`, 'Paid DexScreener profile just went live.', `paid-${l.address}`);
+        }
+        paidSeen.current = { ...(prev ?? {}), ...now };
+        setPaidMap((m) => ({ ...m, ...now }));
+      }).catch(() => {});
+    };
+    run();
+    const id = setInterval(run, 30_000);
+    return () => { live = false; clearInterval(id); };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [launches?.new.map((l) => l.address).join(','), launches?.stretch.map((l) => l.address).join(',')]);
 
   return (
-    <div className="cm db">
+    <div className="cm db" ref={rootRef}>
+      {toasts.length > 0 && (
+        <div className="db-toasts" role="status" aria-live="polite">
+          {toasts.map((t) => (
+            <button type="button" key={t.id} className="db-toast" onClick={() => { if (ADDR.test(t.token)) { setWatch((w) => (w.includes(t.token) ? w : [t.token, ...w].slice(0, 20))); setSel(t.token); } setToasts((x) => x.filter((y) => y.id !== t.id)); }}>
+              <img className="ds" src="/api/quarn/img?u=https%3A%2F%2Fdexscreener.com%2Ffavicon.png" alt="" width={18} height={18} />
+              {t.image && <img className="tk" src={t.image} alt="" width={26} height={26} />}
+              <span><b>{t.symbol} paid DexScreener</b><small>DEX Paid just went live · click to open</small></span>
+              <i className="bar" />
+            </button>
+          ))}
+        </div>
+      )}
       <aside className="cm-side" aria-label="Watchlist and navigation">
         <Link href="/app" className="cm-logo"><Mark size={18} /> Quarn</Link>
         <form onSubmit={addToken} className="db-add">
@@ -357,7 +428,7 @@ export default function Dashboard() {
               <li key={a} className="db-tokrow">
                 <button type="button" className={`cm-tok ${a === sel ? 'on' : ''}`} onClick={() => setSel(a)} aria-current={a === sel}>
                   <Avatar m={t?.market} addr={a} pad={pads[a]} />
-                  <span><b>{t?.market?.symbol ?? t?.rating?.symbol ?? short(a)}</b><small className="cm-tok-sub"><BrandLogo name="elysium" size={10} />{t?.loading && !t.rating ? 'scanning…' : `${t?.rating?.score ?? '—'}${t?.tax ? ` · tax ${Math.max(t.tax.buyTax ?? 0, t.tax.sellTax ?? 0)}%` : ''}`}</small></span>
+                  <span><b>{t?.market?.symbol ?? t?.rating?.symbol ?? short(a)}</b><small className="cm-tok-sub"><BrandLogo name="elysium" size={10} />{t?.loading && !t.rating ? 'scanning…' : `${t?.rating?.score ?? '—'}${(() => { const e = effTax(t?.tax, padFee(a)); return e ? ` · tax ${Math.max(e.buy ?? 0, e.sell ?? 0)}%` : ''; })()}`}</small></span>
                   {t?.rating?.label ? <Badge size="sm" tone={labelTone(t.rating.label)}>{t.rating.label}</Badge> : t?.loading ? <Loader2 className="db-spin" aria-hidden /> : null}
                 </button>
                 <button type="button" className="db-x" onClick={() => removeToken(a)} aria-label={`Remove ${t?.market?.symbol ?? a} from watchlist`}><X aria-hidden /></button>
@@ -396,6 +467,8 @@ export default function Dashboard() {
       </aside>
 
       <section className="cm-main">
+        <Resizer root={rootRef} name="--side-w" axis="x" dir={1} min={180} max={360} initial={220} label="Left sidebar width" className="db-rz-left" />
+        <Resizer root={rootRef} name="--right-w" axis="x" dir={-1} min={280} max={560} initial={360} label="Right sidebar width" className="db-rz-right" />
         <header className="cm-head db-head">
           <div className="cm-id">
             <Avatar m={market} addr={sel} size={30} pad={pads[sel]} />
@@ -440,7 +513,7 @@ export default function Dashboard() {
             </div>
           ) : view === 'price' ? (
             <>
-              <ProChart key={`${chainKey}:${sel}`} chain={chainKey} token={sel} pool={live.addr === sel ? live.pool ?? null : null} sym={sym} quote={(market as MarketFull | null)?.quote} quoteUsd={market?.priceUsd && (market as MarketFull | null)?.priceNative ? market.priceUsd / (market as MarketFull).priceNative! : null} mcapPerPrice={market?.marketCap && market?.priceUsd ? market.marketCap / market.priceUsd : null} />
+              <ProChart key={`${chainKey}:${sel}`} chain={chainKey} token={sel} pool={(live.addr === sel ? live.pool : null) ?? (market as MarketFull | null)?.pair ?? null} quoteAddr={(market as MarketFull | null)?.quoteAddress ?? null} sym={sym} quote={(market as MarketFull | null)?.quote} quoteUsd={market?.priceUsd && (market as MarketFull | null)?.priceNative ? market.priceUsd / (market as MarketFull).priceNative! : null} mcapPerPrice={market?.marketCap && market?.priceUsd ? market.marketCap / market.priceUsd : null} />
             </>
           ) : <>
           <ScoreChart points={hist ?? []} hours={hours} />
@@ -456,6 +529,8 @@ export default function Dashboard() {
         </div>
 
         <div className="cm-bottom">
+          <Resizer root={rootRef} name="--bot-h" axis="y" dir={-1} min={160} max={() => Math.round(window.innerHeight * 0.65)} initial={300} label="Bottom panel height" className="db-rz-bot" />
+          <Resizer root={rootRef} name="--split" axis="x" dir={1} min={35} max={80} initial={55} unit="%" label="Transactions and approvals split" className="db-rz-split" />
           <div className="cm-pane db-scroll">
             <div className="cm-tabs" role="tablist">
               <button type="button" role="tab" aria-selected={tab === 'trades'} className={tab === 'trades' ? 'on' : ''} onClick={() => setTab('trades')}><span className="db-live"><i /></span> Transactions</button>
@@ -535,7 +610,16 @@ export default function Dashboard() {
           <div className="cm-box-h"><span><span className="db-live"><i /></span> Launches on {brand.chain}</span><span className="db-hint">live · Montra</span></div>
           <div className="db-lfbar">
             <button type="button" className={lfCount ? 'on' : ''} onClick={() => setLfOpen((o) => !o)} aria-expanded={lfOpen}>Filters{lfCount ? ` · ${lfCount}` : ''}</button>
-            {lfCount > 0 && <button type="button" onClick={() => setLf({ maxTax: null, minHolders: 0, paid: false, safe: false })}>Clear</button>}
+            <button type="button" className={`db-paidchip ${lf.paid ? 'on' : ''}`} onClick={() => setLf((x) => ({ ...x, paid: !x.paid }))} aria-pressed={lf.paid} title="Only tokens with a paid DexScreener profile"><img src="/api/quarn/img?u=https%3A%2F%2Fdexscreener.com%2Ffavicon.png" alt="" width={12} height={12} />DEX Paid</button>
+            {lfCount > 0 && <button type="button" onClick={() => setLf({ maxTax: null, minHolders: 0, paid: false, safe: false, pad: null })}>Clear</button>}
+          </div>
+          <div className="db-padbar" role="group" aria-label="Filter by launchpad">
+            <button type="button" className={!lf.pad ? 'on' : ''} onClick={() => setLf((x) => ({ ...x, pad: null }))}>All launchpads</button>
+            {padsSeen.map(([name, pad, n]) => (
+              <button type="button" key={name} className={lf.pad === name ? 'on' : ''} onClick={() => setLf((x) => ({ ...x, pad: x.pad === name ? null : name }))} title={`${n} on ${name}`}>
+                {pad?.icon ? <img src={pad.icon} alt="" width={12} height={12} /> : <i style={{ background: pad?.color ?? '#8A8FA0' }}>{pad?.short ?? '?'}</i>}{name}<small>{n}</small>
+              </button>
+            ))}
           </div>
           {lfOpen && (
             <div className="db-lf">
@@ -564,13 +648,13 @@ export default function Dashboard() {
             const pick = (tk: string) => { if (ADDR.test(tk)) { setWatch((w) => (w.includes(tk) ? w : [tk, ...w].slice(0, 20))); setSel(tk); } };
             if (ltab === 'pairs') return !pools ? <p className="db-empty">Loading…</p> : (
               <ul className="lr-list">
-                {pools.filter((p) => p.token && keep(p.token, null, null)).slice(0, 10).map((p) => (
+                {pools.filter((p) => p.token && keep(p.token, null, null, p.pad)).slice(0, 10).map((p) => (
                   <LaunchRow key={p.pool} onPick={() => pick(p.token!)} onFacts={onFacts(p.token!)} r={{ token: p.token!, symbol: p.name.split(' / ')[0] ?? p.name, name: `/ ${p.name.split(' / ')[1] ?? ''}`, image: p.image, pad: p.pad, website: p.website, x: p.x, telegram: p.telegram, bornAt: Date.parse(p.createdAt), liq: p.liquidityUsd, stage: null }} />
                 ))}
               </ul>
             );
             if (!launches) return <p className="db-empty">{launchErr ? `${launchErr}. The All pairs tab still works.` : 'Loading…'}</p>;
-            const rows = launches[ltab].filter((l) => keep(l.address, l.taxPct, l.holders));
+            const rows = launches[ltab].filter((l) => keep(l.address, l.taxPct, l.holders, l.pad));
             if (!rows.length) return <p className="db-empty">{lfCount ? 'No launch matches these filters.' : ltab === 'stretch' ? 'No launch is close to graduating right now.' : 'Nothing here yet.'}</p>;
             return (
               <ul className="lr-list">

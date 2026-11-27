@@ -46,7 +46,7 @@ const ema = (xs: number[], n: number) => { const k = 2 / (n + 1); let p: number 
  * TradingView-style chart: intervals, candles/line, indicators, Price/Mcap, USD/quote, a full drawing toolbar
  * (trend, ray, horizontal, vertical, rectangle, fib, text, measure, magnet, lock, hide), log/% scales.
  */
-export default function ProChart({ chain, pool, token, sym, quote, quoteUsd, mcapPerPrice }: { chain: string; pool: string | null; token?: string; sym: string; quote?: string; quoteUsd?: number | null; mcapPerPrice?: number | null }) {
+export default function ProChart({ chain, pool, token, sym, quote, quoteAddr, quoteUsd, mcapPerPrice }: { chain: string; pool: string | null; token?: string; sym: string; quote?: string; quoteAddr?: string | null; quoteUsd?: number | null; mcapPerPrice?: number | null }) {
   const box = useRef<HTMLDivElement>(null);
   const chart = useRef<IChartApi | null>(null);
   const main = useRef<ISeriesApi<'Candlestick'> | ISeriesApi<'Line'> | null>(null);
@@ -160,6 +160,9 @@ export default function ProChart({ chain, pool, token, sym, quote, quoteUsd, mca
     redraw((n) => n + 1);
   }, [kind, ind, mode, mult]);
 
+  // price and painter via refs, so a HYPE price tick never restarts the fetch loop
+  const quoteRef = useRef(quoteUsd); quoteRef.current = quoteUsd;
+  const renderRef = useRef(render); renderRef.current = render;
   // fetch + live refresh: cached market candles and the chart router at once, whichever has data first
   const load = useCallback(async (fit: boolean) => {
     if (!pool) { setStatus('loading…'); return; }
@@ -168,11 +171,17 @@ export default function ProChart({ chain, pool, token, sym, quote, quoteUsd, mca
     const fromRouter = fetch(`/api/chart?${qs}`, { cache: 'no-store' }).then((r) => r.json() as Promise<B>).catch(() => ({} as B));
     const viaLive = (qq: string, usd: boolean) => fetch(`/api/quarn/live/${token}?${qq}`, { cache: 'no-store' }).then((r) => r.json())
       .then((j: { data?: { candles?: Candle[] } | null }): B => {
-        const k = usd && quoteUsd ? 1 / quoteUsd : 1;
+        const q = quoteRef.current; const k = usd && q ? 1 / q : 1;
         return { candles: (j.data?.candles ?? []).map((x) => ({ ...x, o: x.o * k, h: x.h * k, l: x.l * k, c: x.c * k, t: x.t / 1000 })), source: 'gt (cached)', degraded: false };
       }).catch(() => ({} as B));
     const fromCache = token
-      ? viaLive(`iv=${iv}&cur=token`, false).then((b) => (b.candles?.length ? b : viaLive(`tf=${iv === '1m' || iv === '5m' ? '1h' : iv === '15m' ? '24h' : iv === '1h' || iv === '4h' ? '7d' : '30d'}`, true)))
+      ? viaLive(`iv=${iv}&cur=token`, false)
+      : Promise.resolve({} as B);
+    // fastest: candles built from this pool's on-chain swaps (v4 pools, 1m to 15m)
+    const onChain = token && quoteAddr && /^0x([0-9a-fA-F]{64}|[0-9a-fA-F]{40})$/.test(pool) && (iv === '1m' || iv === '5m' || iv === '15m');
+    const fromChain: Promise<B> = onChain
+      ? fetch(`/api/quarn/candles/${pool}?token=${token}&quote=${quoteAddr}&iv=${iv}`, { cache: 'no-store' }).then((r) => r.json())
+          .then((j: { data?: { candles: Candle[] } }) => ({ candles: j.data?.candles ?? [], source: 'chain', degraded: false })).catch(() => ({} as B))
       : Promise.resolve({} as B);
     const paint = (b: B) => {
       const cs = (b.candles ?? []).filter((k) => k.o > 0 && k.h > 0 && k.l > 0 && k.c > 0);
@@ -181,23 +190,30 @@ export default function ProChart({ chain, pool, token, sym, quote, quoteUsd, mca
       data.current = cs.map((k) => ({ ...k, t: k.t * 1000 }));
       setSrc({ source: b.source ?? '—', degraded: Boolean(b.degraded) });
       setStatus('');
-      render();
+      renderRef.current();
       if (fit) chart.current?.timeScale().fitContent();
       return true;
     };
-    let shown = paint(await Promise.race([fromCache, fromRouter]));
-    const [cached, routed] = await Promise.all([fromCache, fromRouter]);
-    if (routed.candles?.length && (routed.source === 'own' || !shown)) shown = paint(routed) || shown;
-    else if (!shown) shown = paint(cached);
+    let shown = false;
+    if (onChain) {
+      // chain answers in well under a second; GeckoTerminal is only a fallback here
+      shown = paint(await fromChain);
+      if (!shown) { const [cached, routed] = await Promise.all([fromCache, fromRouter]); shown = paint(routed) || paint(cached); }
+    } else {
+      shown = paint(await Promise.race([fromCache, fromRouter]));
+      const [cached, routed] = await Promise.all([fromCache, fromRouter]);
+      if (routed.candles?.length && (routed.source === 'own' || !shown)) shown = paint(routed) || shown;
+      else if (!shown) shown = paint(cached);
+    }
     if (!shown && !data.current.length) {
       misses.current += 1;
       setStatus(misses.current >= 8 ? 'Chart data is not available for this pool right now.' : 'loading…');
-      if (misses.current < 8) setTimeout(() => load(fit), 8000);
+      if (misses.current < 8) setTimeout(() => load(fit), 3000);
     }
-  }, [chain, pool, token, iv, render, quoteUsd]);
+  }, [chain, pool, token, iv, quoteAddr]);
   useEffect(() => {
     data.current = []; misses.current = 0; setStatus('loading…'); load(true);
-    const id = setInterval(() => { if (document.visibilityState !== 'hidden') load(false); }, 30_000);
+    const id = setInterval(() => { if (document.visibilityState !== 'hidden') load(false); }, iv === '1m' ? 15_000 : 30_000);
     return () => clearInterval(id);
   }, [load]);
   useEffect(() => { if (data.current.length) render(); }, [render]);
