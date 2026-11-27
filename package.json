@@ -10,7 +10,8 @@
     "lint": "next lint",
     "verify:rpc": "tsx scripts/verify-rpc.ts",
     "seed": "tsx scripts/seed-pools.ts",
-    "test": "vitest run"
+    "test": "vitest run",
+    "deploy": "bash scripts/deploy.sh"
   },
   "dependencies": {
     "better-sqlite3": "^13.2.0",
