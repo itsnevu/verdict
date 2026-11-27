@@ -713,3 +713,10 @@ body.db-resizing-y, body.db-resizing-y * { cursor: row-resize !important; user-s
 .us-row .t { color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .us-row .bad { color: #FF6B78; }
 .us-row.us-src { grid-template-columns: minmax(0, 1fr) 80px; }
+
+/* token header: one row. Stats shrink and wrap inside their own column; id and buttons never break */
+.cm.db .db-head { flex-wrap: nowrap !important; align-items: center; }
+.cm.db .db-head > * { flex: none; }
+.cm.db .db-head > .cm-stats { flex: 1 1 0; min-width: 0; }
+.cm.db .db-idl, .cm.db .db-idl > * { white-space: nowrap; }
+.cm.db .db-idl > span, .cm.db .db-idl > a, .cm.db .db-idl > button { display: inline-flex; align-items: center; gap: 4px; flex: none; }

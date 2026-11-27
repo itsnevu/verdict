@@ -19,7 +19,7 @@ const cache = (g.__img ??= new Map())
 /** IPFS CIDs are tried on a second gateway when the first is slow. */
 function candidates(u: URL): string[] {
   const m = u.pathname.match(/\/ipfs\/(.+)$/)
-  return m ? [u.toString(), `https://ipfs.io/ipfs/${m[1]}`] : [u.toString()]
+  return m ? [u.toString(), ...['ipfs.io', 'dweb.link', 'w3s.link'].map((h) => `https://${h}/ipfs/${m[1]}`).filter((x) => x !== u.toString())] : [u.toString()]
 }
 
 async function publicHost(host: string) {
@@ -60,18 +60,20 @@ async function fetchCapped(target: string): Promise<{ status: number; buf?: Buff
 
 /** Logo as a 96px PNG, or the HTTP status that explains why not (413 too big, 400 redirect, 502 upstream). */
 async function load(u: URL): Promise<{ buf: Buffer | null; status: number }> {
-  let status = 502
-  for (const src of candidates(u)) {
-    try {
-      if (!(await publicHost(new URL(src).hostname))) continue
-      const r = await fetchCapped(src)
-      status = r.status
-      if (r.status === 413 || r.status === 400) return { buf: null, status: r.status }
-      if (r.status !== 200 || !r.buf || !(r.type ?? '').startsWith('image/')) continue
-      return { buf: await sharp(r.buf, { animated: false }).resize(96, 96, { fit: 'cover' }).png().toBuffer(), status: 200 }
-    } catch { status = 504 /* timeout or network: try the next gateway */ }
+  // every gateway is raced at once (each still capped at 6 s and 5 MB): slow IPFS pins lose to a fast copy
+  let final: number | null = null
+  const attempt = async (src: string): Promise<Buffer> => {
+    if (!(await publicHost(new URL(src).hostname))) throw new Error('host')
+    const r = await fetchCapped(src)
+    if (r.status === 413 || r.status === 400) { final = r.status; throw new Error('refused') }
+    if (r.status !== 200 || !r.buf || !(r.type ?? '').startsWith('image/')) throw new Error(`upstream ${r.status}`)
+    return sharp(r.buf, { animated: false }).resize(96, 96, { fit: 'cover' }).png().toBuffer()
   }
-  return { buf: null, status }
+  try {
+    return { buf: await Promise.any(candidates(u).map(attempt)), status: 200 }
+  } catch {
+    return { buf: null, status: final ?? 502 }
+  }
 }
 
 export async function GET(req: Request) {
@@ -88,7 +90,7 @@ export async function GET(req: Request) {
   const key = u.toString()
   let hit = cache.get(key)
   // a found logo stays a day, a miss is retried after 10 minutes
-  if (!hit || Date.now() - hit.at > (hit.buf ? 86_400_000 : 600_000)) {
+  if (!hit || Date.now() - hit.at > (hit.buf ? 86_400_000 : 120_000)) {
     const got = await load(u)
     if (got.status === 413) return Response.json({ ok: false, error: 'terlalu besar' }, { status: 413 })
     if (got.status === 400) return Response.json({ ok: false, error: 'redirect ditolak' }, { status: 400 })
