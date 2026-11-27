@@ -1,7 +1,7 @@
 'use client';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Search, Settings, BookOpen, Check, Copy, ExternalLink, Gauge, KeyRound, Loader2, LogOut, Plus, RefreshCw, ShieldAlert, X } from 'lucide-react';
+import { Bell, BellOff, Search, Settings, BookOpen, Check, Copy, ExternalLink, Gauge, KeyRound, Loader2, LogOut, Plus, RefreshCw, ShieldAlert, X } from 'lucide-react';
 import { Mark } from '../Logo';
 import Badge, { labelTone } from '../ui/Badge';
 import BrandLogo from '../BrandLogos';
@@ -10,7 +10,7 @@ import BubbleMap, { type HNode, type HLink, type BundleInfo } from './BubbleMap'
 import TokenPanel, { type MarketFull } from './TokenPanel';
 import { type Candle } from './PriceChart';
 import ProChart from './ProChart';
-import LaunchRow, { type Pad } from './LaunchRow';
+import LaunchRow, { type Pad, type Facts } from './LaunchRow';
 import ScoreChart, { type Point } from './ScoreChart';
 import { ago, q, readLocal, signOut, tool, usd, writeLocal } from './api';
 import { EXPLORER, sendPrepared, short } from '@/lib/wallet';
@@ -101,6 +101,60 @@ export default function Dashboard() {
   type Launch = { pad: Pad | null; website: string | null; x: string | null; telegram: string | null; address: string; name: string; symbol: string; image: string | null; stage: string; progress: number; marketCapUsd: number | null; volume24hUsd: number | null; holders: number | null; launchedAt: number | null; graduatedAt: number | null; taxPct: number | null; creator: string | null };
   const [launches, setLaunches] = useState<{ new: Launch[]; stretch: Launch[]; migrated: Launch[] } | null>(null);
   const [ltab, setLtab] = useState<'new' | 'stretch' | 'migrated' | 'pairs'>('new');
+  const [launchErr, setLaunchErr] = useState<string | null>(null);
+  // BasedBot-style filters for the launch lists; facts arrive per row
+  const [lf, setLf] = useState<{ maxTax: number | null; minHolders: number; paid: boolean; safe: boolean }>({ maxTax: null, minHolders: 0, paid: false, safe: false });
+  const [lfOpen, setLfOpen] = useState(false);
+  const facts = useRef<Record<string, Facts>>({});
+  const [, factsTick] = useState(0);
+  const keep = (token: string, tax: number | null | undefined, holders: number | null | undefined) => {
+    if (lf.maxTax !== null && tax != null && tax > lf.maxTax) return false;
+    if (lf.minHolders && (holders ?? 0) < lf.minHolders) return false;
+    const f = facts.current[token];
+    if (lf.paid && f && !f.paid) return false;
+    if (lf.safe && f && ((f.top10 ?? 0) >= 30 || (f.dev ?? 0) >= 5 || (f.snipers ?? 0) >= 5)) return false;
+    return true;
+  };
+  const onFacts = (token: string) => (f: Facts) => { facts.current[token] = f; factsTick((n) => n + 1); };
+  // ── browser alerts: watched tokens getting worse, launches reaching stretch or migrating ──
+  const [alertsOn, setAlertsOn] = useState(false);
+  useEffect(() => { setAlertsOn(readLocal('quarn.alerts', false) && typeof Notification !== 'undefined' && Notification.permission === 'granted'); }, []);
+  const toggleAlerts = async () => {
+    if (typeof Notification === 'undefined') return;
+    if (alertsOn) { setAlertsOn(false); writeLocal('quarn.alerts', false); return; }
+    const p = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
+    const on = p === 'granted';
+    setAlertsOn(on); writeLocal('quarn.alerts', on);
+    if (on) new Notification('Quarn alerts on', { body: 'You will be told when a watched token gets worse or a launch reaches stretch or migrates.' });
+  };
+  const notify = (title: string, body: string, tag: string) => { if (alertsOn && typeof Notification !== 'undefined' && Notification.permission === 'granted') new Notification(title, { body, tag, icon: '/icon.png' }); };
+  const LABEL_RANK: Record<string, number> = { HEALTHY: 4, WATCH: 3, DECAYING: 2, COLLAPSING: 1, DEAD: 0 };
+  const seenRating = useRef<Record<string, { score: number | null; label: string | null }>>({});
+  useEffect(() => {
+    for (const [a, t] of Object.entries(toks)) {
+      const r = t.rating; if (!r) continue;
+      const prev = seenRating.current[a];
+      seenRating.current[a] = { score: r.score, label: r.label };
+      if (!prev || prev.score == null || r.score == null) continue;
+      const name = t.market?.symbol ?? r.symbol ?? short(a);
+      if (prev.score - r.score >= 10) notify(`${name}: score ${prev.score} → ${r.score}`, `Dropped ${prev.score - r.score} points (${r.label}).`, `score-${a}`);
+      else if (prev.label && r.label && (LABEL_RANK[r.label] ?? 9) < (LABEL_RANK[prev.label] ?? 9)) notify(`${name} is now ${r.label}`, `Was ${prev.label}, score ${r.score}.`, `label-${a}`);
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [toks]);
+  const seenStage = useRef<{ stretch: Set<string>; migrated: Set<string> } | null>(null);
+  useEffect(() => {
+    if (!launches) return;
+    const now = { stretch: new Set(launches.stretch.map((l) => l.address)), migrated: new Set(launches.migrated.map((l) => l.address)) };
+    const prev = seenStage.current;
+    seenStage.current = now;
+    if (!prev) return;
+    for (const l of launches.stretch) if (!prev.stretch.has(l.address)) notify(`${l.symbol} is in stretch`, `${l.progress.toFixed(0)}% to graduation · mc $${num(l.marketCapUsd ?? 0)} on ${brand.chain}`, `stretch-${l.address}`);
+    for (const l of launches.migrated) if (!prev.migrated.has(l.address)) notify(`${l.symbol} migrated`, `Graduated to a full pool on ${brand.chain}.`, `migrated-${l.address}`);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [launches]);
+
+  const lfCount = (lf.maxTax !== null ? 1 : 0) + (lf.minHolders ? 1 : 0) + (lf.paid ? 1 : 0) + (lf.safe ? 1 : 0);
   const [map, setMap] = useState<{ addr?: string; nodes?: HNode[]; links?: HLink[]; top10?: number; bundle?: BundleInfo; loading?: boolean; error?: string }>({});
 
   // ── boot: session, saved watchlist and rules ──
@@ -181,7 +235,7 @@ export default function Dashboard() {
   }, [ready, loadLive]);
   useEffect(() => {
     if (!ready) return;
-    const tick = () => { if (document.hidden) return; q<NewPool[]>('/newpools').then((r) => { if (r.data) setPools(r.data); }); q<{ new: Launch[]; stretch: Launch[]; migrated: Launch[] }>('/launches').then((r) => { if (r.data) setLaunches(r.data); }); };
+    const tick = () => { if (document.hidden) return; q<NewPool[]>('/newpools').then((r) => { if (r.data) setPools(r.data); }); q<{ new: Launch[]; stretch: Launch[]; migrated: Launch[] }>('/launches').then((r) => { if (r.data) { setLaunches(r.data); setLaunchErr(null); } else if (r.error) setLaunchErr(r.error.message); }); };
     tick();
     const id = setInterval(tick, 30_000);
     return () => clearInterval(id);
@@ -367,6 +421,7 @@ export default function Dashboard() {
           <div className="cm-tf" role="group" aria-label="History window">
             {TF.map((x) => <button type="button" key={x.k} className={hours === x.h ? 'on' : ''} aria-pressed={hours === x.h} onClick={() => setHours(x.h)}>{x.k}</button>)}
           </div>
+          <button type="button" className={`cm-btn db-bell ${alertsOn ? 'on' : ''}`} onClick={toggleAlerts} aria-pressed={alertsOn} title={alertsOn ? 'Alerts on: click to turn off' : 'Turn on browser alerts'}>{alertsOn ? <Bell aria-hidden /> : <BellOff aria-hidden />}</button>
           <button type="button" className="cm-btn" onClick={rescan} disabled={cur?.loading}>{cur?.loading ? <Loader2 className="db-spin" aria-hidden /> : <RefreshCw aria-hidden />} Rescan</button>
         </header>
 
@@ -478,6 +533,26 @@ export default function Dashboard() {
         <TokenPanel m={market as MarketFull | null} sym={sym} />
         <div className="cm-box">
           <div className="cm-box-h"><span><span className="db-live"><i /></span> Launches on {brand.chain}</span><span className="db-hint">live · Montra</span></div>
+          <div className="db-lfbar">
+            <button type="button" className={lfCount ? 'on' : ''} onClick={() => setLfOpen((o) => !o)} aria-expanded={lfOpen}>Filters{lfCount ? ` · ${lfCount}` : ''}</button>
+            {lfCount > 0 && <button type="button" onClick={() => setLf({ maxTax: null, minHolders: 0, paid: false, safe: false })}>Clear</button>}
+          </div>
+          {lfOpen && (
+            <div className="db-lf">
+              <label>Max tax
+                <select value={lf.maxTax ?? ''} onChange={(e) => setLf((x) => ({ ...x, maxTax: e.target.value === '' ? null : Number(e.target.value) }))}>
+                  <option value="">Any</option><option value="0">0%</option><option value="1">≤ 1%</option><option value="3">≤ 3%</option><option value="5">≤ 5%</option>
+                </select>
+              </label>
+              <label>Min holders
+                <select value={lf.minHolders} onChange={(e) => setLf((x) => ({ ...x, minHolders: Number(e.target.value) }))}>
+                  <option value={0}>Any</option><option value={10}>10+</option><option value={50}>50+</option><option value={100}>100+</option><option value={500}>500+</option>
+                </select>
+              </label>
+              <label className="chk"><input type="checkbox" checked={lf.paid} onChange={(e) => setLf((x) => ({ ...x, paid: e.target.checked }))} /> DEX Paid only</label>
+              <label className="chk"><input type="checkbox" checked={lf.safe} onChange={(e) => setLf((x) => ({ ...x, safe: e.target.checked }))} /> Hide risky <small>(top 10 ≥ 30%, dev or snipers ≥ 5%)</small></label>
+            </div>
+          )}
           <div className="db-ltabs" role="tablist">
             {([['new', 'New'], ['stretch', 'Stretch'], ['migrated', 'Migrated'], ['pairs', 'All pairs']] as const).map(([k, l]) => (
               <button key={k} type="button" role="tab" aria-selected={ltab === k} className={ltab === k ? 'on' : ''} onClick={() => setLtab(k)}>
@@ -489,18 +564,18 @@ export default function Dashboard() {
             const pick = (tk: string) => { if (ADDR.test(tk)) { setWatch((w) => (w.includes(tk) ? w : [tk, ...w].slice(0, 20))); setSel(tk); } };
             if (ltab === 'pairs') return !pools ? <p className="db-empty">Loading…</p> : (
               <ul className="lr-list">
-                {pools.filter((p) => p.token).slice(0, 10).map((p) => (
-                  <LaunchRow key={p.pool} onPick={() => pick(p.token!)} r={{ token: p.token!, symbol: p.name.split(' / ')[0] ?? p.name, name: `/ ${p.name.split(' / ')[1] ?? ''}`, image: p.image, pad: p.pad, website: p.website, x: p.x, telegram: p.telegram, bornAt: Date.parse(p.createdAt), liq: p.liquidityUsd, stage: null }} />
+                {pools.filter((p) => p.token && keep(p.token, null, null)).slice(0, 10).map((p) => (
+                  <LaunchRow key={p.pool} onPick={() => pick(p.token!)} onFacts={onFacts(p.token!)} r={{ token: p.token!, symbol: p.name.split(' / ')[0] ?? p.name, name: `/ ${p.name.split(' / ')[1] ?? ''}`, image: p.image, pad: p.pad, website: p.website, x: p.x, telegram: p.telegram, bornAt: Date.parse(p.createdAt), liq: p.liquidityUsd, stage: null }} />
                 ))}
               </ul>
             );
-            if (!launches) return <p className="db-empty">Loading…</p>;
-            const rows = launches[ltab];
-            if (!rows.length) return <p className="db-empty">{ltab === 'stretch' ? 'No launch is close to graduating right now.' : 'Nothing here yet.'}</p>;
+            if (!launches) return <p className="db-empty">{launchErr ? `${launchErr}. The All pairs tab still works.` : 'Loading…'}</p>;
+            const rows = launches[ltab].filter((l) => keep(l.address, l.taxPct, l.holders));
+            if (!rows.length) return <p className="db-empty">{lfCount ? 'No launch matches these filters.' : ltab === 'stretch' ? 'No launch is close to graduating right now.' : 'Nothing here yet.'}</p>;
             return (
               <ul className="lr-list">
                 {rows.slice(0, 10).map((l) => (
-                  <LaunchRow key={l.address} onPick={() => pick(l.address)} r={{ token: l.address, symbol: l.symbol, name: l.name, image: l.image, pad: l.pad, website: l.website, x: l.x, telegram: l.telegram, bornAt: l.launchedAt, mcap: l.marketCapUsd, holders: l.holders, taxPct: l.taxPct, creator: l.creator, progress: ltab === 'migrated' ? null : l.progress, stage: ltab }} />
+                  <LaunchRow key={l.address} onPick={() => pick(l.address)} onFacts={onFacts(l.address)} r={{ token: l.address, symbol: l.symbol, name: l.name, image: l.image, pad: l.pad, website: l.website, x: l.x, telegram: l.telegram, bornAt: l.launchedAt, mcap: l.marketCapUsd, holders: l.holders, taxPct: l.taxPct, creator: l.creator, progress: ltab === 'migrated' ? null : l.progress, stage: ltab }} />
                 ))}
               </ul>
             );

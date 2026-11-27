@@ -1,9 +1,11 @@
 import { NextResponse } from 'next/server';
 import { fail } from '@/lib/server/quarn';
 import { tokenInfo } from '@/lib/tokeninfo';
+import { limit } from '@/lib/server/ratelimit';
 
 /** Top 10 / dev / snipers share and DexScreener "Paid" status for one token. */
 export async function GET(req: Request, { params }: { params: Promise<{ addr: string }> }) {
+  const blocked = await limit('heavy'); if (blocked) return blocked;
   const { addr } = await params;
   if (!/^0x[0-9a-fA-F]{40}$/.test(addr)) return fail(400, 'INVALID_ADDRESS', 'paste a 0x + 40 hex address');
   const sp = new URL(req.url).searchParams;

@@ -1,6 +1,9 @@
 export const runtime = 'nodejs'
 
 import sharp from 'sharp'
+import { lookup } from 'node:dns/promises'
+import { limit } from '@/lib/server/ratelimit'
+import { internalHost, privateIp } from '@/lib/netguard'
 
 /**
  * Token logo proxy. Logos live on slow or hotlink-limited hosts (public IPFS gateways, launchpad APIs), so the
@@ -19,10 +22,15 @@ function candidates(u: URL): string[] {
   return m ? [u.toString(), `https://ipfs.io/ipfs/${m[1]}`] : [u.toString()]
 }
 
+async function publicHost(host: string) {
+  try { const r = await lookup(host, { all: true }); return r.length > 0 && r.every((x) => !privateIp(x.address)) } catch { return false }
+}
+
 async function load(u: URL): Promise<Buffer | null> {
   for (const src of candidates(u)) {
     try {
-      const r = await fetch(src, { headers: { 'user-agent': 'Mozilla/5.0 (compatible; quarn-dashboard)', accept: 'image/*' }, signal: AbortSignal.timeout(12_000) })
+      if (!(await publicHost(new URL(src).hostname))) continue
+      const r = await fetch(src, { redirect: 'error', headers: { 'user-agent': 'Mozilla/5.0 (compatible; quarn-dashboard)', accept: 'image/*' }, signal: AbortSignal.timeout(12_000) })
       if (!r.ok || !(r.headers.get('content-type') ?? '').startsWith('image/')) continue
       if (Number(r.headers.get('content-length') ?? 0) > 8_000_000) continue
       const raw = Buffer.from(await r.arrayBuffer())
@@ -34,12 +42,13 @@ async function load(u: URL): Promise<Buffer | null> {
 }
 
 export async function GET(req: Request) {
+  const blocked = await limit('read'); if (blocked) return blocked
   const raw = new URL(req.url).searchParams.get('u') ?? ''
   let u: URL
   try { u = new URL(raw) } catch { return new Response('bad url', { status: 400 }) }
   // known logo hosts, any IPFS gateway path, or any public https host serving an image (never IPs or internal names)
   const h = u.hostname.toLowerCase()
-  const internal = /^(localhost|.*\.(local|internal|lan|home|corp))$/.test(h) || /^\d+\.\d+\.\d+\.\d+$/.test(h) || h.includes(':') || !h.includes('.')
+  const internal = internalHost(h)
   if (u.protocol !== 'https:' || internal || (u.port && u.port !== '443')) return new Response('host not allowed', { status: 400 })
   void HOSTS
 

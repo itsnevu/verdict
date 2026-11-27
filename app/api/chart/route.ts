@@ -3,8 +3,10 @@ export const dynamic = 'force-dynamic'
 
 import { getCandles } from '@/lib/chartrouter'
 import { TFS } from '@/lib/candles'
+import { limit as rateLimit } from '@/lib/server/ratelimit'
 
 export async function GET(req: Request) {
+  const blocked = await rateLimit('read'); if (blocked) return blocked
   const url = new URL(req.url)
   const chainKey = url.searchParams.get('chain') ?? 'elysium'
   const pool = url.searchParams.get('pool')

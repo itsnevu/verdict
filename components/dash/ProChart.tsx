@@ -65,7 +65,19 @@ export default function ProChart({ chain, pool, token, sym, quote, quoteUsd, mca
   const [locked, setLocked] = useState(false);
   const [hidden, setHidden] = useState(false);
   const [drawings, setDrawings] = useState<Drawing[]>([]);
+  // drawings are kept per token in this browser, so they survive a refresh
+  const drawKey = `quarn.draw.${chain}.${token ?? pool ?? sym}`;
+  const loaded = useRef(false);
+  useEffect(() => {
+    try { const v = localStorage.getItem(drawKey); if (v) setDrawings(JSON.parse(v) as Drawing[]); } catch { /* private mode */ }
+    loaded.current = true;
+  }, [drawKey]);
+  useEffect(() => {
+    if (!loaded.current) return;
+    try { if (drawings.length) localStorage.setItem(drawKey, JSON.stringify(drawings.slice(-200))); else localStorage.removeItem(drawKey); } catch { /* storage full or blocked */ }
+  }, [drawings, drawKey]);
   const [draft, setDraft] = useState<{ a: Pt; b: Pt } | null>(null);
+  const [picked, setPicked] = useState<number | null>(null);
   const [measure, setMeasure] = useState<{ a: Pt; b: Pt } | null>(null);
   const [, redraw] = useState(0);
   const [mode, setMode] = useState<'normal' | 'log' | 'pct'>('normal');
@@ -239,9 +251,16 @@ export default function ProChart({ chain, pool, token, sym, quote, quoteUsd, mca
     if (pt) setDraft((d) => (d ? { ...d, b: pt } : d));
   };
   useEffect(() => { if (tool !== 'measure' && tool !== 'cross') setMeasure(null); if (!TWO_POINT.has(tool)) setDraft(null); }, [tool]);
+  const pickedRef = useRef<number | null>(null);
+  useEffect(() => { pickedRef.current = picked; }, [picked]);
   useEffect(() => { chart.current?.applyOptions({ crosshair: { mode: magnet ? CrosshairMode.Magnet : CrosshairMode.Normal } }); }, [magnet]);
   useEffect(() => {
-    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') { setDraft(null); setTool('cross'); setMeasure(null); } };
+    const k = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { setDraft(null); setTool('cross'); setMeasure(null); setPicked(null); }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && pickedRef.current !== null && !(e.target as HTMLElement).closest('input,textarea')) {
+        const id = pickedRef.current; setDrawings((d) => d.filter((x) => x.id !== id)); setPicked(null);
+      }
+    };
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
   }, []);
@@ -347,10 +366,17 @@ export default function ProChart({ chain, pool, token, sym, quote, quoteUsd, mca
             {last && <span className={chg >= 0 ? 'up' : 'down'}>O{f(last.o * mult)} H{f(last.h * mult)} L{f(last.l * mult)} C{f(last.c * mult)} {chg >= 0 ? '+' : ''}{chg.toFixed(2)}%</span>}
             {last && ind.has('vol') && <span className="pc-vol">Volume {f(last.v)}</span>}
             {active && <span className="pc-hint">{TOOLS.find((t) => t.k === tool)?.tip} · Esc to cancel</span>}
+            {!active && picked !== null && <span className="pc-hint">Drawing selected · Delete to remove · Esc to deselect</span>}
           </div>
           <div ref={box} className="pc-canvas" />
           <svg className={`pc-ovl ${active ? 'drawing' : ''}`} width={W} height={H} onPointerDown={onDown} onPointerMove={onMove}>
-            {!hidden && drawings.map((d) => shape(d))}
+            {!hidden && drawings.map((d) => (
+              <g key={d.id} className={`pc-shape ${picked === d.id ? 'picked' : ''}`}
+                onPointerDown={(e) => { if (tool !== 'cross' || locked) return; e.stopPropagation(); setPicked(d.id); }}
+                onContextMenu={(e) => { if (locked) return; e.preventDefault(); setDrawings((x) => x.filter((y) => y.id !== d.id)); setPicked(null); }}>
+                {shape(d)}
+              </g>
+            ))}
             {draft && shape({ id: 'draft', type: tool, a: draft.a, b: draft.b }, true)}
             {measure && shape({ id: 'measure', type: 'measure', a: measure.a, b: measure.b })}
           </svg>

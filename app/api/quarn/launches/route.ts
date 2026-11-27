@@ -9,6 +9,11 @@ export const dynamic = 'force-dynamic';
 export async function GET() {
   try {
     const raw = await montraLaunches();
+    // zero launches almost always means Montra changed its page, not that nothing launched
+    if (!raw.length) {
+      console.warn('[launches] Montra page parsed to 0 tokens: the page format may have changed');
+      return fail(503, 'LAUNCHES_UNPARSED', 'Launch data from Montra could not be read right now');
+    }
     const soc = await socialsOf(raw.map((l) => l.address));
     const pad = padOf('montra')!;
     const all = await Promise.all(raw.map(async (l) => {

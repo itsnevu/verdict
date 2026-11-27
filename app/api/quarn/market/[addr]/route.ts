@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { fail } from '@/lib/server/quarn';
+import { limit } from '@/lib/server/ratelimit';
 import { gtGet } from '@/lib/gt';
 import { montraImage, proxied } from '@/lib/montra';
 
@@ -22,6 +23,7 @@ async function geckoImage(addr: string) {
 
 /** Market card for one Elysium token: deepest DexScreener pair, plus links, banner and per-window stats. */
 export async function GET(_req: Request, { params }: { params: Promise<{ addr: string }> }) {
+  const blocked = await limit('read'); if (blocked) return blocked;
   const { addr } = await params;
   if (!/^0x[0-9a-fA-F]{40}$/.test(addr)) return fail(400, 'INVALID_ADDRESS', 'paste a 0x + 40 hex address');
   const a = addr.toLowerCase();

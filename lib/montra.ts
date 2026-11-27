@@ -16,16 +16,20 @@ export async function montraMeta(address: string): Promise<Meta> {
   let meta: Meta = EMPTY
   try {
     const res = await fetch(`https://montramarkets.xyz/token/${a}`, { headers: { 'user-agent': 'Mozilla/5.0 (compatible; quarn-dashboard)' }, signal: AbortSignal.timeout(8000) })
-    if (res.ok) {
-      const html = (await res.text()).replace(/\\"/g, '"')
-      const rec = html.match(new RegExp(`"address":"${a}"[^{}]*?"imageUrl":"([^"]+)"`, 'i'))
-      const md = html.match(/"metadata":\{([^{}]*)\}/)
-      const field = (k: string) => { const m = md?.[1]?.match(new RegExp(`"${k}":"([^"]+)"`)); return m && /^https?:\/\//.test(m[1]!) ? m[1]! : null }
-      meta = { image: rec?.[1] && /^https:\/\//.test(rec[1]) ? rec[1] : field('image'), website: field('website'), x: field('twitter') ?? field('x'), telegram: field('telegram') }
-    }
+    if (res.ok) meta = parseMeta(await res.text(), a)
   } catch { /* optional */ }
   cache.set(a, { at: Date.now(), meta })
   return meta
+}
+
+/** Pure: image and links for `address` from a Montra token page. */
+export function parseMeta(page: string, address: string): Meta {
+  const a = address.toLowerCase()
+  const html = page.replace(/\\"/g, '"')
+  const rec = html.match(new RegExp(`"address":"${a}"[^{}]*?"imageUrl":"([^"]+)"`, 'i'))
+  const md = html.match(/"metadata":\{([^{}]*)\}/)
+  const field = (k: string) => { const m = md?.[1]?.match(new RegExp(`"${k}":"([^"]+)"`)); return m && /^https?:\/\//.test(m[1]!) ? m[1]! : null }
+  return { image: rec?.[1] && /^https:\/\//.test(rec[1]) ? rec[1] : field('image'), website: field('website'), x: field('twitter') ?? field('x'), telegram: field('telegram') }
 }
 
 export async function montraImage(address: string): Promise<string | null> {
@@ -54,7 +58,14 @@ export async function montraLaunches(): Promise<Launch[]> {
   if (g2.__launches && Date.now() - g2.__launches.at < 20_000) return g2.__launches.list
   const res = await fetch('https://montramarkets.xyz/', { headers: { 'user-agent': 'Mozilla/5.0 (compatible; quarn-dashboard)' }, signal: AbortSignal.timeout(10_000) })
   if (!res.ok) throw new Error(`montra ${res.status}`)
-  const s = (await res.text()).replace(/\\"/g, '"')
+  const list = parseLaunches(await res.text())
+  g2.__launches = { at: Date.now(), list }
+  return list
+}
+
+/** Pure: every launch record (with its graduation stage) found in Montra's page data. */
+export function parseLaunches(page: string): Launch[] {
+  const s = page.replace(/\\"/g, '"')
   const out = new Map<string, Launch>()
   const gre = /"graduation":\{"stage":"(new|graduating|graduated)","progressBps":(\d+),"graduatedAt":(null|\d+)\}/g
   let m: RegExpExecArray | null
@@ -77,7 +88,5 @@ export async function montraLaunches(): Promise<Launch[]> {
       taxPct: num('totalFeePips') === null ? null : Math.round(num('totalFeePips')! / 100) / 100,
     })
   }
-  const list = [...out.values()]
-  g2.__launches = { at: Date.now(), list }
-  return list
+  return [...out.values()]
 }

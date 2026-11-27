@@ -2,14 +2,15 @@
   "name": "rating",
   "version": "3.0.0",
   "private": true,
-  "description": "Quarn \u2014 website for an onchain MCP agent (landing, docs, changelog)",
+  "description": "Quarn — website for an onchain MCP agent (landing, docs, changelog)",
   "scripts": {
     "dev": "next dev -p 3001",
     "build": "next build",
     "start": "next start -p 3001",
     "lint": "next lint",
     "verify:rpc": "tsx scripts/verify-rpc.ts",
-    "seed": "tsx scripts/seed-pools.ts"
+    "seed": "tsx scripts/seed-pools.ts",
+    "test": "vitest run"
   },
   "dependencies": {
     "better-sqlite3": "^13.2.0",
@@ -28,7 +29,8 @@
     "@types/react-dom": "19.0.3",
     "tailwindcss": "^4.1.11",
     "tsx": "^4.23.15",
-    "typescript": "5.7.3"
+    "typescript": "5.7.3",
+    "vitest": "^2.1.9"
   },
   "allowScripts": {
     "better-sqlite3@13.2.0": true

@@ -11,7 +11,7 @@ export type Row = {
   taxPct?: number | null;
   creator?: string | null;
 };
-type Facts = { holders: number; top10: number | null; dev: number | null; snipers: number | null; snipersCount: number; paid: boolean };
+export type Facts = { holders: number; top10: number | null; dev: number | null; snipers: number | null; snipersCount: number; paid: boolean };
 const p = (v: number | null) => (v == null ? '—' : v >= 10 ? `${Math.round(v)}%` : `${v.toFixed(v >= 1 ? 1 : 2)}%`);
 
 const X = () => <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden><path d="M18.9 2H22l-7.6 8.7L23.3 22h-7l-5.5-7.2L4.5 22H1.4l8.1-9.3L1 2h7.2l5 6.6zm-1.2 18h1.7L7.4 3.9H5.6z" /></svg>;
@@ -25,7 +25,7 @@ const usd = (n?: number | null) => (n == null ? '—' : n >= 1e6 ? `$${(n / 1e6)
 const grad = (a: string) => { let h = 0; for (const c of a) h = (h * 31 + c.charCodeAt(0)) >>> 0; const x = h % 360; return `linear-gradient(135deg, hsl(${x} 70% 55%), hsl(${(x + 60) % 360} 75% 40%))`; };
 
 /** One launch, BasedBot-style but quiet: logo with a launchpad badge, socials, age, cap and holders. */
-export default function LaunchRow({ r, onPick }: { r: Row; onPick: () => void }) {
+export default function LaunchRow({ r, onPick, onFacts }: { r: Row; onPick: () => void; onFacts?: (f: Facts) => void }) {
   const [broken, setBroken] = useState(false);
   // BasedBot-style facts, loaded per row from the chain (cached server-side)
   const [facts, setFacts] = useState<Facts | null>(null);
@@ -34,7 +34,7 @@ export default function LaunchRow({ r, onPick }: { r: Row; onPick: () => void })
     const qs = new URLSearchParams({ ...(r.bornAt ? { born: String(r.bornAt) } : {}), ...(r.creator ? { creator: r.creator } : {}) });
     const get = (n: number): void => {
       fetch(`/api/quarn/tokeninfo/${r.token}?${qs}`).then((x) => x.json())
-        .then((j: { data?: Facts }) => { if (!live) return; if (j.data) setFacts(j.data); else if (n < 3) setTimeout(() => get(n + 1), 4000 * (n + 1)); })
+        .then((j: { data?: Facts }) => { if (!live) return; if (j.data) { setFacts(j.data); onFacts?.(j.data); } else if (n < 3) setTimeout(() => get(n + 1), 4000 * (n + 1)); })
         .catch(() => { if (live && n < 3) setTimeout(() => get(n + 1), 4000 * (n + 1)); });
     };
     get(0);

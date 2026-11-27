@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { fail } from '@/lib/server/quarn';
+import { limit } from '@/lib/server/ratelimit';
 import { gtGet } from '@/lib/gt';
 
 // every GeckoTerminal call goes through lib/gt: shared rate limit, 55 s cache, stale copy served while it refreshes
@@ -30,6 +31,7 @@ type Trade = { attributes: { block_timestamp: string; tx_hash: string; tx_from_a
  * and the latest swaps. Cached a few seconds so many viewers share one upstream call.
  */
 export async function GET(req: Request, { params }: { params: Promise<{ addr: string }> }) {
+  const blocked = await limit('read'); if (blocked) return blocked;
   const { addr } = await params;
   if (!/^0x[0-9a-fA-F]{40}$/.test(addr)) return fail(400, 'INVALID_ADDRESS', 'paste a 0x + 40 hex address');
   const sp = new URL(req.url).searchParams;
