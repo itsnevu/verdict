@@ -1,4 +1,4 @@
-import type { DeclaredTool, EarlyBuy, Label, ProbeResult, TokenInputs, Verdict } from '@verdictagent/core';
+import type { DeclaredTool, EarlyBuy, Label, ProbeResult, TokenInputs, Rating } from '@quarn/core';
 
 export interface ScoreRow {
   address: string;
@@ -9,7 +9,7 @@ export interface ScoreRow {
   confidence: number;
   flags: string[];
   engineVersion: string;
-  verdict: Verdict;
+  rating: Rating;
   brief: string;
   liqUsd: number | null;
 }
@@ -69,8 +69,16 @@ export interface AgentCall {
 }
 
 /** Persistence port. `MemoryStore` for tests/dev, `PgStore` (Drizzle) for production. */
+/** Dashboard invite. Only the hash of the code is stored. */
+export interface Invite { codeHash: string; label: string; maxUses: number; uses: number; createdAt: string; expiresAt: string | null; revoked: boolean }
+/** A dashboard account, identified by the wallet that signed in (lowercase). */
+export interface User { address: string; createdAt: string; lastLoginAt: string }
+export interface Session { tokenHash: string; address: string; createdAt: string; expiresAt: string }
+/** An API key created from the dashboard. keyHash is the same hash the scopes table uses. id is a short public handle. */
+export interface UserKey { id: string; keyHash: string; address: string; label: string; prefix: string; scopes: string[]; createdAt: string; revokedAt: string | null }
+
 export interface Store {
-  saveScan(r: { inputs: TokenInputs; verdict: Verdict; brief: string; ts: string }): Promise<void>;
+  saveScan(r: { inputs: TokenInputs; rating: Rating; brief: string; ts: string }): Promise<void>;
   saveFundingLinks(address: string, buys: EarlyBuy[], ts: string): Promise<void>;
   latestScores(q: { label?: Label; minScore?: number; limit: number }): Promise<ScoreRow[]>;
   history(address: string, sinceIso: string): Promise<ScoreRow[]>;
@@ -100,6 +108,28 @@ export interface Store {
 
   scopesFor(apiKey: string): Promise<string[]>;
   grantScopes(apiKey: string, scopes: string[]): Promise<void>;
+  /** remove a key's scopes entirely: it stops authenticating */
+  dropScopes(apiKey: string): Promise<void>;
+
+  // ── dashboard accounts (invite-only) ──
+  createInvite(i: Invite): Promise<void>;
+  listInvites(): Promise<Invite[]>;
+  revokeInvite(codeHash: string): Promise<boolean>;
+  /** atomically spends one use; false when unknown, revoked, expired or used up */
+  redeemInvite(codeHash: string, nowIso: string): Promise<boolean>;
+  getUser(address: string): Promise<User | null>;
+  createUser(u: User): Promise<void>;
+  touchUser(address: string, nowIso: string): Promise<void>;
+  putNonce(nonce: string, expiresAt: string): Promise<void>;
+  /** single use: true only the first time, and only before expiry */
+  takeNonce(nonce: string, nowIso: string): Promise<boolean>;
+  createSession(s: Session): Promise<void>;
+  getSession(tokenHash: string, nowIso: string): Promise<Session | null>;
+  deleteSession(tokenHash: string): Promise<void>;
+  createUserKey(k: UserKey): Promise<void>;
+  listUserKeys(address: string): Promise<UserKey[]>;
+  /** marks the key revoked and drops its scopes; false when it is not this user's live key */
+  revokeUserKey(address: string, id: string, nowIso: string): Promise<boolean>;
 
   ping(): Promise<boolean>;
   close(): Promise<void>;

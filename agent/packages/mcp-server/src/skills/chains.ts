@@ -2,13 +2,13 @@ import { createPublicClient, http, type PublicClient } from 'viem';
 
 export interface ChainInfo { key: string; id: number; name: string; rpc: string; explorer: string; archiveRpc?: string; wideLogsRpc?: string }
 
-/** EVM chains VERDICT can read. Robinhood Chain uses RPC_URL when set. Public endpoints, no keys. */
-export function chainTable(robinhoodRpc?: string, robinhoodArchive?: string): Record<string, ChainInfo> {
+/** EVM chains Quarn can read. Elysium uses RPC_URL when set. Public endpoints, no keys. */
+export function chainTable(primaryRpc?: string, primaryArchive?: string): Record<string, ChainInfo> {
   return {
-    // archive: serves historical state (getCode at old blocks); verified honest: returns no code at block 1
-    robinhood: { key: 'robinhood', id: 4663, name: 'Robinhood Chain', rpc: robinhoodRpc ?? 'https://rpc-robinhood.globalstake.io', archiveRpc: robinhoodArchive ?? 'https://robinhood.api.pocket.network,https://robinhood-mainnet.gateway.tatum.io,https://rpc.degenprotocol.io/robinhood',
-      // allow eth_getLogs over 10M-block ranges (full-history scans in ~12 calls)
-      wideLogsRpc: 'https://rpc.degenprotocol.io/robinhood,https://4663.rpc.thirdweb.com', explorer: 'https://robinhoodchain.blockscout.com' },
+    // Elysium (Kinetiq): Arbitrum Orbit L2 settling to HyperEVM, gas in HYPE. Public RPC from the official docs;
+    // set RPC_URL / ARCHIVE_RPC_URL to a provider endpoint (e.g. Alchemy) for production traffic and history.
+    elysium: { key: 'elysium', id: 99901, name: 'Elysium', rpc: primaryRpc ?? 'https://rpc.elysium.kinetiq.xyz', ...(primaryArchive ? { archiveRpc: primaryArchive } : {}), explorer: 'https://elysium.kinetiq.xyz/explorer' },
+    hyperevm: { key: 'hyperevm', id: 999, name: 'HyperEVM', rpc: 'https://rpc.hyperliquid.xyz/evm', explorer: 'https://hyperevmscan.io' },
     ethereum: { key: 'ethereum', id: 1, name: 'Ethereum', rpc: 'https://ethereum-rpc.publicnode.com', explorer: 'https://etherscan.io' },
     base: { key: 'base', id: 8453, name: 'Base', rpc: 'https://base-rpc.publicnode.com', explorer: 'https://basescan.org' },
     arbitrum: { key: 'arbitrum', id: 42161, name: 'Arbitrum One', rpc: 'https://arbitrum-one-rpc.publicnode.com', explorer: 'https://arbiscan.io' },
@@ -25,10 +25,10 @@ export class ChainRegistry {
   readonly chains: Record<string, ChainInfo>;
   private clients = new Map<string, ChainClient>();
   private archives = new Map<string, ChainClient>();
-  constructor(robinhoodRpc?: string, private factory?: (c: ChainInfo) => ChainClient, robinhoodArchive?: string) { this.chains = chainTable(robinhoodRpc, robinhoodArchive); }
+  constructor(primaryRpc?: string, private factory?: (c: ChainInfo) => ChainClient, primaryArchive?: string) { this.chains = chainTable(primaryRpc, primaryArchive); }
 
   /** Client for full-history log scans; falls back to the normal client. */
-  wideLogs(key = 'robinhood'): ChainClient {
+  wideLogs(key = 'elysium'): ChainClient {
     const c = this.info(key);
     if (!c || !c.wideLogsRpc || this.factory) return this.client(key);
     const k = `${c.key}:logs`;
@@ -38,7 +38,7 @@ export class ChainRegistry {
   }
 
   /** Client for historical reads; falls back to the normal client when no archive is known. */
-  archive(key = 'robinhood'): ChainClient {
+  archive(key = 'elysium'): ChainClient {
     const c = this.info(key);
     if (!c || !c.archiveRpc || this.factory) return this.client(key);
     let cl = this.archives.get(c.key);
@@ -46,9 +46,9 @@ export class ChainRegistry {
     return cl;
   }
 
-  info(key = 'robinhood'): ChainInfo | null { return this.chains[key.toLowerCase()] ?? null; }
+  info(key = 'elysium'): ChainInfo | null { return this.chains[key.toLowerCase()] ?? null; }
 
-  client(key = 'robinhood'): ChainClient {
+  client(key = 'elysium'): ChainClient {
     const c = this.info(key);
     if (!c) throw new Error(`unknown chain ${key}`);
     let cl = this.clients.get(c.key);

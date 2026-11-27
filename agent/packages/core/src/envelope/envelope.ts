@@ -1,4 +1,4 @@
-import type { SourceStatus, Verdict } from '../types.js';
+import type { SourceStatus, Rating } from '../types.js';
 import { ENGINE_VERSION } from '../score/engine.js';
 import { isTool, type ToolName } from './tools.js';
 
@@ -38,7 +38,7 @@ export interface ErrorEnvelope {
   nextActions: NextAction[];
 }
 
-export class VerdictError extends Error {
+export class QuarnError extends Error {
   constructor(public readonly code: string, message: string, public readonly retryable: boolean, public readonly fix: string, public readonly status = 400) {
     super(message);
   }
@@ -46,18 +46,18 @@ export class VerdictError extends Error {
 }
 
 export const errors = {
-  invalidAddress: (a: string) => new VerdictError('INVALID_ADDRESS', `"${a}" is not a 0x-prefixed 40-hex address`, false, 'kirim address 0x + 40 hex; panggil verdict_list_runners dulu untuk dapat address valid', 400),
-  notFound: (a: string) => new VerdictError('TOKEN_NOT_FOUND', `no market data for ${a}`, true, 'cek address di chain yang benar, atau panggil verdict_list_runners untuk token yang dikenal', 404),
-  insufficient: (a: string) => new VerdictError('INSUFFICIENT_DATA', `no signal could be computed for ${a}`, true, 'coba lagi dalam 60 detik; sumber data sedang tidak lengkap', 503),
-  scope: (scope: string) => new VerdictError('SCOPE_REQUIRED', `this tool needs the "${scope}" scope`, false, `minta scope ${scope}, lalu kirim header Authorization: Bearer <key>`, 403),
-  idempotency: () => new VerdictError('IDEMPOTENCY_KEY_REQUIRED', 'write tools need an idempotencyKey', false, 'tambahkan idempotencyKey unik (mis. UUID) ke argumen', 400),
-  idemConflict: () => new VerdictError('IDEMPOTENCY_CONFLICT', 'this idempotencyKey was used with different arguments', false, 'pakai idempotencyKey baru untuk argumen yang berbeda', 409),
-  budget: () => new VerdictError('BUDGET_EXHAUSTED', 'daily cost-unit quota used up', true, 'panggil verdict_budget untuk melihat reset; pakai verdict_agent_brief (0.2 unit) untuk menghemat', 429),
-  rateLimited: (resetS: number) => new VerdictError('RATE_LIMITED', 'too many requests', true, `tunggu ${resetS} detik, lalu ulangi`, 429),
-  validation: (msg: string) => new VerdictError('INVALID_ARGUMENTS', msg, false, 'perbaiki argumen sesuai inputSchema di tools/list', 400),
-  unknownTool: (n: string) => new VerdictError('UNKNOWN_TOOL', `no tool named ${n}`, false, 'panggil tools/list untuk daftar tool yang ada', 404),
-  notFoundGeneric: (what: string) => new VerdictError('NOT_FOUND', `${what} not found`, false, 'cek id atau panggil verdict_registry_search', 404),
-  internal: () => new VerdictError('INTERNAL', 'unexpected failure, nothing was written', true, 'ulangi sekali; kalau tetap gagal laporkan dengan _meta.fetchedAt', 503),
+  invalidAddress: (a: string) => new QuarnError('INVALID_ADDRESS', `"${a}" is not a 0x-prefixed 40-hex address`, false, 'send a 0x + 40 hex address; call quarn_list_runners first to get a valid one', 400),
+  notFound: (a: string) => new QuarnError('TOKEN_NOT_FOUND', `no market data for ${a}`, true, 'check the address is on the right chain, or call quarn_list_runners for known tokens', 404),
+  insufficient: (a: string) => new QuarnError('INSUFFICIENT_DATA', `no signal could be computed for ${a}`, true, 'retry in 60 seconds; the data sources are incomplete right now', 503),
+  scope: (scope: string) => new QuarnError('SCOPE_REQUIRED', `this tool needs the "${scope}" scope`, false, `use a key with the ${scope} scope and send the header Authorization: Bearer <key>`, 403),
+  idempotency: () => new QuarnError('IDEMPOTENCY_KEY_REQUIRED', 'write tools need an idempotencyKey', false, 'add a unique idempotencyKey (e.g. a UUID) to the arguments', 400),
+  idemConflict: () => new QuarnError('IDEMPOTENCY_CONFLICT', 'this idempotencyKey was used with different arguments', false, 'use a new idempotencyKey for different arguments', 409),
+  budget: () => new QuarnError('BUDGET_EXHAUSTED', 'daily cost-unit quota used up', true, 'call quarn_budget to see when it resets; use quarn_agent_brief (0.2 units) to save units', 429),
+  rateLimited: (resetS: number) => new QuarnError('RATE_LIMITED', 'too many requests', true, `wait ${resetS} seconds, then retry`, 429),
+  validation: (msg: string) => new QuarnError('INVALID_ARGUMENTS', msg, false, 'fix the arguments to match the inputSchema in tools/list', 400),
+  unknownTool: (n: string) => new QuarnError('UNKNOWN_TOOL', `no tool named ${n}`, false, 'call tools/list for the available tools', 404),
+  notFoundGeneric: (what: string) => new QuarnError('NOT_FOUND', `${what} not found`, false, 'check the id or call quarn_registry_search', 404),
+  internal: () => new QuarnError('INTERNAL', 'unexpected failure, nothing was written', true, 'retry once; if it still fails, report it with _meta.fetchedAt', 503),
 };
 
 export const ADDR_RE = /^0x[0-9a-f]{40}$/;
@@ -86,14 +86,14 @@ export function checkActions(a: NextAction[]): NextAction[] {
   return a;
 }
 
-/** Valid follow-ups after a scan, chosen from the verdict. */
-export function scanNextActions(v: Verdict): NextAction[] {
+/** Valid follow-ups after a scan, chosen from the rating. */
+export function scanNextActions(v: Rating): NextAction[] {
   const out: NextAction[] = [];
   const address = v.address;
-  if (v.label === 'HEALTHY' || v.label === 'WATCH') out.push({ tool: 'verdict_watch_token', reason: 'monitor for decay instead of re-scanning', args: { address, ttlHours: 24, idempotencyKey: `watch-${address}` } });
-  if (v.flags.length || v.overrides.length) out.push({ tool: 'verdict_explain_score', reason: 'see which signal drove the score', args: { address, signal: v.flags.includes('THIN') ? 'liq_ratio' : undefined } });
-  out.push({ tool: 'verdict_token_history', reason: 'check the direction over time', args: { address, hours: 24 } });
-  if (v.label === 'DEAD' || v.label === 'COLLAPSING') out.push({ tool: 'verdict_list_runners', reason: 'find healthier alternatives', args: { label: 'HEALTHY', limit: 5 } });
-  if (v.confidence < 0.5) out.push({ tool: 'verdict_scan_token', reason: 'retry once sources recover', args: { address } });
+  if (v.label === 'HEALTHY' || v.label === 'WATCH') out.push({ tool: 'quarn_watch_token', reason: 'monitor for decay instead of re-scanning', args: { address, ttlHours: 24, idempotencyKey: `watch-${address}` } });
+  if (v.flags.length || v.overrides.length) out.push({ tool: 'quarn_explain_score', reason: 'see which signal drove the score', args: { address, signal: v.flags.includes('THIN') ? 'liq_ratio' : undefined } });
+  out.push({ tool: 'quarn_token_history', reason: 'check the direction over time', args: { address, hours: 24 } });
+  if (v.label === 'DEAD' || v.label === 'COLLAPSING') out.push({ tool: 'quarn_list_runners', reason: 'find healthier alternatives', args: { label: 'HEALTHY', limit: 5 } });
+  if (v.confidence < 0.5) out.push({ tool: 'quarn_scan_token', reason: 'retry once sources recover', args: { address } });
   return checkActions(out);
 }

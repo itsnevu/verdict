@@ -1,6 +1,6 @@
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
-import { VerdictError } from '@verdictagent/core';
+import { QuarnError } from '@quarn/core';
 
 export type Resolver = (host: string) => Promise<string[]>;
 
@@ -30,7 +30,7 @@ export function isBlockedIp(ip: string): boolean {
 }
 
 const unsafe = (url: string, why: string) =>
-  new VerdictError('UNSAFE_URL', `refusing to call ${url}: ${why}`, false, 'pakai URL https publik (bukan localhost, IP privat, atau nama host internal)', 400);
+  new QuarnError('UNSAFE_URL', `refusing to call ${url}: ${why}`, false, 'use a public https URL (not localhost, a private IP or an internal host name)', 400);
 
 /**
  * SSRF guard for every server-side fetch to a caller-supplied URL (webhooks, MCP probes).

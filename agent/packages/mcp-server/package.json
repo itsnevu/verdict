@@ -1,11 +1,11 @@
 {
-  "name": "@verdictagent/mcp-server",
+  "name": "@quarn/mcp-server",
   "version": "0.1.0",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "bin": {
-    "verdict-mcp": "bin/verdict-mcp"
+    "quarn-mcp": "bin/quarn-mcp"
   },
   "exports": {
     ".": {
@@ -17,7 +17,7 @@
     "build": "tsc -b"
   },
   "dependencies": {
-    "@verdictagent/core": "workspace:*",
+    "@quarn/core": "workspace:*",
     "drizzle-orm": "^0.44.7",
     "fastify": "^5.12.8",
     "ioredis": "^5.11.1",

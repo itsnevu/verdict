@@ -126,7 +126,7 @@ export interface OverrideHit {
   effect: string;
 }
 
-export interface Verdict {
+export interface Rating {
   address: string;
   symbol: string | null;
   score: number | null;

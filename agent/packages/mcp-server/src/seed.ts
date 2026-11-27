@@ -1,4 +1,4 @@
-import { buildBrief, evaluate, trustScore, type ProbeResult, type TokenInputs } from '@verdictagent/core';
+import { buildBrief, evaluate, trustScore, type ProbeResult, type TokenInputs } from '@quarn/core';
 import { bootstrap } from './runtime.js';
 import { loadFixtures } from './sources.js';
 import type { Store } from './store/types.js';
@@ -28,7 +28,7 @@ export async function seed(store: Store, now = new Date(), log: (m: string) => v
         market: f.market ? { ...f.market, vol6hUsd: f.market.vol6hUsd * drift, liqUsd: f.market.liqUsd * Math.max(0.3, drift) } : null,
       };
       const v = evaluate(i);
-      await store.saveScan({ inputs: i, verdict: v, brief: buildBrief(v, i), ts: i.now });
+      await store.saveScan({ inputs: i, rating: v, brief: buildBrief(v, i), ts: i.now });
       points++;
     }
   }
@@ -47,7 +47,7 @@ export async function seed(store: Store, now = new Date(), log: (m: string) => v
   for (const [agentId, prefs] of agents) {
     for (let k = 0; k < 40; k++) {
       const address = byTail.get(prefs[k % prefs.length]!)!;
-      await store.recordCall({ agentId, quotaKey: `seed:${agentId}`, authenticated: true, tool: 'verdict_scan_token', address, ts: at(30 - (k * 22) / 40), costUnits: 1, durationMs: 40 + (k % 7) * 9, ok: true });
+      await store.recordCall({ agentId, quotaKey: `seed:${agentId}`, authenticated: true, tool: 'quarn_scan_token', address, ts: at(30 - (k * 22) / 40), costUnits: 1, durationMs: 40 + (k % 7) * 9, ok: true });
       calls++;
     }
   }

@@ -190,7 +190,7 @@ importers:
 
   packages/mcp-server:
     dependencies:
-      '@verdictagent/core':
+      '@quarn/core':
         specifier: workspace:*
         version: link:../core
       drizzle-orm:
@@ -218,7 +218,7 @@ importers:
 
   packages/sdk:
     dependencies:
-      '@verdictagent/core':
+      '@quarn/core':
         specifier: workspace:*
         version: link:../core
 

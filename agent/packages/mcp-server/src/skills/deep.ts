@@ -58,8 +58,8 @@ export async function washCheck(c: ChainClient, token: Hex, chain: string, o: { 
     const share = transfers ? circular / transfers : 0;
     if (share > 0.3 && transfers > 50) { points += 25; signals.push(`${Math.round(share * 100)}% of recent transfers bounce between the same wallets`); }
   } catch { signals.push('onchain transfer history unavailable'); }
-  const verdict = points >= 50 ? 'likely' : points >= 25 ? 'possible' : 'unlikely';
-  return { washTrading: verdict, score: Math.min(100, points), signals, market: pair ? { dex: pair.dexId, pair: pair.pairAddress, volume24h: pair.volume?.h24 ?? null, liquidity: pair.liquidity?.usd ?? null, buys24h: pair.txns?.h24?.buys ?? null, sells24h: pair.txns?.h24?.sells ?? null, priceChange24h: pair.priceChange?.h24 ?? null } : null, transfersChecked: transfers, circularTransfers: circular };
+  const rating = points >= 50 ? 'likely' : points >= 25 ? 'possible' : 'unlikely';
+  return { washTrading: rating, score: Math.min(100, points), signals, market: pair ? { dex: pair.dexId, pair: pair.pairAddress, volume24h: pair.volume?.h24 ?? null, liquidity: pair.liquidity?.usd ?? null, buys24h: pair.txns?.h24?.buys ?? null, sells24h: pair.txns?.h24?.sells ?? null, priceChange24h: pair.priceChange?.h24 ?? null } : null, transfersChecked: transfers, circularTransfers: circular };
 }
 
 /* ───────── LP lock status ───────── */
@@ -150,18 +150,36 @@ export async function traceFunding(c: ChainClient, wallet: Hex, o: { range: bigi
   return { wallet: wallet.toLowerCase(), firstFunders: sources, note: 'token transfers only; native ETH funding needs a tracing node' };
 }
 
+/**
+ * A swap is a transaction where the wallet both sends one token and receives another. This works for every
+ * DEX design, including Uniswap v4 where all tokens move through one PoolManager instead of a pair address.
+ */
+function swapTxs(incoming: { address: string; transactionHash?: string | null }[], outgoing: { address: string; transactionHash?: string | null }[]) {
+  const inBy = new Map<string, Set<string>>(), outBy = new Map<string, Set<string>>()
+  for (const l of incoming) { const h = l.transactionHash ?? ''; if (!inBy.has(h)) inBy.set(h, new Set()); inBy.get(h)!.add(l.address.toLowerCase()) }
+  for (const l of outgoing) { const h = l.transactionHash ?? ''; if (!outBy.has(h)) outBy.set(h, new Set()); outBy.get(h)!.add(l.address.toLowerCase()) }
+  /** true when this tx moved `token` in one direction and a different token the other way */
+  return (h: string | null | undefined, token: string, dir: 'in' | 'out') => {
+    const mine = (dir === 'in' ? inBy : outBy).get(h ?? '')
+    const other = (dir === 'in' ? outBy : inBy).get(h ?? '')
+    return Boolean(mine?.has(token) && other && [...other].some((t) => t !== token))
+  }
+}
+
 export async function walletMoves(c: ChainClient, wallet: Hex, o: { range: bigint; token?: Hex; pools?: Set<string> }) {
   const { incoming, outgoing } = await walletFlows(c, wallet, o);
   const f = (l: { address: string }) => !o.token || l.address.toLowerCase() === o.token.toLowerCase();
+  const isSwap = swapTxs(incoming, outgoing);
   const moves = [
-    ...outgoing.filter(f).map((l) => ({ dir: o.pools?.has(l.to) ? 'sold' : 'sent', token: l.address.toLowerCase(), counterparty: l.to, raw: l.value.toString(), block: (l.blockNumber ?? 0n).toString(), tx: l.transactionHash })),
-    ...incoming.filter(f).map((l) => ({ dir: o.pools?.has(l.from) ? 'bought' : 'received', token: l.address.toLowerCase(), counterparty: l.from, raw: l.value.toString(), block: (l.blockNumber ?? 0n).toString(), tx: l.transactionHash })),
+    ...outgoing.filter(f).map((l) => ({ dir: o.pools?.has(l.to) || isSwap(l.transactionHash, l.address.toLowerCase(), 'out') ? 'sold' : 'sent', token: l.address.toLowerCase(), counterparty: l.to, raw: l.value.toString(), block: (l.blockNumber ?? 0n).toString(), tx: l.transactionHash })),
+    ...incoming.filter(f).map((l) => ({ dir: o.pools?.has(l.from) || isSwap(l.transactionHash, l.address.toLowerCase(), 'in') ? 'bought' : 'received', token: l.address.toLowerCase(), counterparty: l.from, raw: l.value.toString(), block: (l.blockNumber ?? 0n).toString(), tx: l.transactionHash })),
   ].sort((a, b) => (BigInt(b.block) > BigInt(a.block) ? 1 : -1)).slice(0, 50);
   return { wallet: wallet.toLowerCase(), moves, sold: moves.filter((m) => m.dir === 'sold').length, bought: moves.filter((m) => m.dir === 'bought').length };
 }
 
 export async function walletPnl(c: ChainClient, wallet: Hex, chain: string, o: { range: bigint; dex?: DexFetch }) {
   const { incoming, outgoing } = await walletFlows(c, wallet, o);
+  const isSwap = swapTxs(incoming, outgoing);
   const tokens = [...new Set([...incoming, ...outgoing].map((l) => l.address.toLowerCase()))].slice(0, 25);
   const rows = await Promise.all(tokens.map(async (t) => {
     const [pairs, dec, sym, bal] = await Promise.all([(o.dex ?? dexPairs)(t), c.readContract({ address: t as Hex, abi: erc20Abi, functionName: 'decimals' }).catch(() => 18), c.readContract({ address: t as Hex, abi: erc20Abi, functionName: 'symbol' }).catch(() => null), c.readContract({ address: t as Hex, abi: erc20Abi, functionName: 'balanceOf', args: [wallet] }).catch(() => 0n)]);
@@ -169,8 +187,8 @@ export async function walletPnl(c: ChainClient, wallet: Hex, chain: string, o: {
     const price = p?.priceUsd ? Number(p.priceUsd) : null;
     const pools = new Set(pairs.map((x) => x.pairAddress.toLowerCase()));
     const amt = (v: bigint) => Number(v) / 10 ** Number(dec);
-    const boughtQty = incoming.filter((l) => l.address.toLowerCase() === t && pools.has(l.from)).reduce((n, l) => n + amt(l.value), 0);
-    const soldQty = outgoing.filter((l) => l.address.toLowerCase() === t && pools.has(l.to)).reduce((n, l) => n + amt(l.value), 0);
+    const boughtQty = incoming.filter((l) => l.address.toLowerCase() === t && (pools.has(l.from) || isSwap(l.transactionHash, t, 'in'))).reduce((n, l) => n + amt(l.value), 0);
+    const soldQty = outgoing.filter((l) => l.address.toLowerCase() === t && (pools.has(l.to) || isSwap(l.transactionHash, t, 'out'))).reduce((n, l) => n + amt(l.value), 0);
     const held = amt(bal as bigint);
     return { token: t, symbol: sym, priceUsd: price, boughtQty, soldQty, heldQty: held, heldUsd: price === null ? null : Math.round(held * price * 100) / 100, netFlowUsd: price === null ? null : Math.round((soldQty - boughtQty) * price * 100) / 100 };
   }));
@@ -234,4 +252,4 @@ export async function bridgeSides(token: string, fromChain: string, toChain: str
   const side = (p: DexPair | null) => (p ? { symbol: p.baseToken.symbol, liquidityUsd: p.liquidity?.usd ?? null, volume24h: p.volume?.h24 ?? null, priceUsd: p.priceUsd ? Number(p.priceUsd) : null, dex: p.dexId } : null);
   return { from: side(deepest(a, fromChain, token)), to: side(deepest(b, toChain, toToken ?? token)) };
 }
-export const BRIDGE_URL = 'https://docs.robinhood.com/chain/bridging/';
+export const BRIDGE_URL = 'https://elysium.kinetiq.xyz/bridge';

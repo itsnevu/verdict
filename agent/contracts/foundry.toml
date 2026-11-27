@@ -16,8 +16,9 @@ runs = 1024
 seed = "0x7e4dc7"
 
 [rpc_endpoints]
-robinhood = "${ROBINHOOD_RPC_URL}"
-robinhood_testnet = "https://rpc.testnet.chain.robinhood.com"
+elysium = "${ELYSIUM_RPC_URL}"
+elysium_testnet = "https://testnet-rpc.elysium.kinetiq.xyz"
 
 [etherscan]
-robinhood = { key = "blockscout", url = "https://robinhoodchain.blockscout.com/api/", chain = 4663 }
+# Elysium (chain 99901): the explorer at elysium.kinetiq.xyz/explorer documents no verification API yet.
+# Add an entry here once Kinetiq publishes one, then deploy with --verify.

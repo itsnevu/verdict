@@ -1,18 +1,18 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.28;
 
-/// @title VerdictOracle
-/// @notice Onchain record of verdictagent token verdicts on Robinhood Chain.
-///         Anyone can read the latest verdict for a token and re-derive it off-chain:
+/// @title QuarnOracle
+/// @notice Onchain record of quarn token ratings on Elysium.
+///         Anyone can read the latest rating for a token and re-derive it off-chain:
 ///         `inputsHash` commits to the exact inputs the deterministic engine scored.
 /// @dev    Design constraints, on purpose:
 ///         - holds no funds: there is no payable function, no receive and no fallback;
 ///         - not upgradeable: the audited bytecode is the running bytecode;
 ///         - two roles: the owner (meant to be a multisig) manages attesters and can pause,
-///           attesters (the verdictagent server key) can only write verdicts;
-///         - verdicts per token only move forward in time, so an old signed verdict
+///           attesters (the quarn server key) can only write ratings;
+///         - ratings per token only move forward in time, so an old signed rating
 ///           can never be replayed over a newer one.
-contract VerdictOracle {
+contract QuarnOracle {
     /// @notice Same order as the off-chain engine labels.
     enum Label {
         HEALTHY,
@@ -22,8 +22,8 @@ contract VerdictOracle {
         DEAD
     }
 
-    /// @notice One verdict. Stored in four slots (24 bytes of small fields, two hashes, the attester).
-    struct Verdict {
+    /// @notice One rating. Stored in four slots (24 bytes of small fields, two hashes, the attester).
+    struct Rating {
         uint8 score; // 0..100
         Label label;
         uint16 confidenceBps; // 0..10000 (1.0 = 10000)
@@ -60,9 +60,9 @@ contract VerdictOracle {
     bool public paused;
     mapping(address account => bool) public isAttester;
     mapping(bytes32 sha256Hash => Release) public releases;
-    mapping(address token => Verdict) private _latest;
+    mapping(address token => Rating) private _latest;
 
-    event VerdictAttested(
+    event RatingAttested(
         address indexed token,
         address indexed attester,
         uint8 score,
@@ -119,13 +119,13 @@ contract VerdictOracle {
 
     // ───────────────────────── writes ─────────────────────────
 
-    /// @notice Record the latest verdict for `token`.
-    function attest(address token, Verdict calldata v) external onlyAttester whenNotPaused {
+    /// @notice Record the latest rating for `token`.
+    function attest(address token, Rating calldata v) external onlyAttester whenNotPaused {
         _attest(token, v);
     }
 
-    /// @notice Record several verdicts in one transaction (max 50). Reverts atomically.
-    function attestBatch(address[] calldata tokens, Verdict[] calldata vs) external onlyAttester whenNotPaused {
+    /// @notice Record several ratings in one transaction (max 50). Reverts atomically.
+    function attestBatch(address[] calldata tokens, Rating[] calldata vs) external onlyAttester whenNotPaused {
         if (tokens.length != vs.length) revert LengthMismatch();
         if (tokens.length > MAX_BATCH) revert BatchTooLarge(tokens.length);
         for (uint256 i; i < tokens.length; ++i) {
@@ -133,7 +133,7 @@ contract VerdictOracle {
         }
     }
 
-    function _attest(address token, Verdict calldata v) private {
+    function _attest(address token, Rating calldata v) private {
         if (token == address(0)) revert ZeroAddress();
         if (v.score > 100) revert ScoreOutOfRange(v.score);
         if (v.confidenceBps > 10_000) revert ConfidenceOutOfRange(v.confidenceBps);
@@ -143,7 +143,7 @@ contract VerdictOracle {
         uint64 latest = _latest[token].evaluatedAt;
         if (v.evaluatedAt <= latest) revert NotNewer(v.evaluatedAt, latest);
 
-        _latest[token] = Verdict({
+        _latest[token] = Rating({
             score: v.score,
             label: v.label,
             confidenceBps: v.confidenceBps,
@@ -154,7 +154,7 @@ contract VerdictOracle {
             engineVersion: v.engineVersion,
             attester: msg.sender
         });
-        emit VerdictAttested(
+        emit RatingAttested(
             token, msg.sender, v.score, v.label, v.confidenceBps, v.flags, v.evaluatedAt, v.sourceBlock, v.inputsHash, v.engineVersion
         );
     }
@@ -169,16 +169,16 @@ contract VerdictOracle {
 
     // ───────────────────────── reads ─────────────────────────
 
-    /// @notice Latest verdict for `token`. `evaluatedAt == 0` means none was ever recorded.
-    function verdictOf(address token) external view returns (Verdict memory) {
+    /// @notice Latest rating for `token`. `evaluatedAt == 0` means none was ever recorded.
+    function ratingOf(address token) external view returns (Rating memory) {
         return _latest[token];
     }
 
     /// @notice Convenience guard for other contracts, e.g. a router refusing to swap into dying tokens.
-    /// @return ok true when a verdict exists, is at most `maxAge` seconds old, scores at least
+    /// @return ok true when a rating exists, is at most `maxAge` seconds old, scores at least
     ///         `minScore`, and is not labelled COLLAPSING or DEAD.
     function isHealthy(address token, uint8 minScore, uint64 maxAge) external view returns (bool ok) {
-        Verdict storage v = _latest[token];
+        Rating storage v = _latest[token];
         if (v.evaluatedAt == 0) return false;
         if (block.timestamp > uint256(v.evaluatedAt) + maxAge) return false;
         if (v.label == Label.COLLAPSING || v.label == Label.DEAD) return false;

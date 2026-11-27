@@ -3,7 +3,7 @@ import type { ScoreRow } from '../store/types.js';
 export type AlertKind = 'SCORE_DROP' | 'PUMP_EXHAUSTED' | 'DEV_SHARE_UP' | 'LIQUIDITY_DROP';
 export interface AlertCandidate { kind: AlertKind; detail: string; payload: Record<string, unknown> }
 
-const dev = (r: ScoreRow) => r.verdict.breakdown.find((b) => b.signal === 'dev_share')?.raw ?? null;
+const dev = (r: ScoreRow) => r.rating.breakdown.find((b) => b.signal === 'dev_share')?.raw ?? null;
 
 /**
  * Pure alert rules. `hourAgo` is the earliest score inside the last hour (null if none).

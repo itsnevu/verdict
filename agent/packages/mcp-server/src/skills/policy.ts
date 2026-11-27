@@ -1,5 +1,5 @@
 /**
- * VERDICT.md rules: plain sentences the user writes once; every prepared action is checked against them.
+ * QUARN.md rules: plain sentences the user writes once; every prepared action is checked against them.
  * Recognised forms (case-insensitive, one per line, bullets allowed):
  *   min score 55 | never buy below score 55
  *   max 100 usd per swap | max 100 usdc per tx
@@ -32,10 +32,10 @@ export interface Action { kind: 'swap' | 'approve' | 'revoke' | 'transfer' | 'de
 export function checkPolicy(p: Policy, a: Action): { allowed: boolean; violations: string[] } {
   const v: string[] = [];
   const addrs = [a.token, a.to].filter(Boolean).map((x) => x!.toLowerCase());
-  for (const b of p.blocked) if (addrs.includes(b)) v.push(`address ${b} is blocked in VERDICT.md`);
+  for (const b of p.blocked) if (addrs.includes(b)) v.push(`address ${b} is blocked in QUARN.md`);
   if (a.kind === 'revoke') return { allowed: v.length === 0, violations: v }; // revoking only ever reduces risk
   if (p.minScore !== null && (a.kind === 'swap' || a.kind === 'approve')) {
-    if (a.tokenScore === null || a.tokenScore === undefined) v.push(`no verdict for the token; your minimum score is ${p.minScore}`);
+    if (a.tokenScore === null || a.tokenScore === undefined) v.push(`no rating for the token; your minimum score is ${p.minScore}`);
     else if (a.tokenScore < p.minScore) v.push(`token scores ${a.tokenScore}, below your minimum of ${p.minScore}`);
   }
   if (p.maxUsd !== null && a.amountUsd !== undefined && a.amountUsd > p.maxUsd) v.push(`$${a.amountUsd} is above your limit of $${p.maxUsd} per transaction`);

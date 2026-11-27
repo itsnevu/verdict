@@ -1,22 +1,22 @@
-# VerdictOracle
+# QuarnOracle
 
-Onchain record of verdictagent verdicts on **Robinhood Chain** (chain id 4663). Any agent or contract can read the latest verdict for a token and check it against the inputs it commits to.
+Onchain record of quarn ratings on **Robinhood Chain** (chain id 4663). Any agent or contract can read the latest rating for a token and check it against the inputs it commits to.
 
 - **Holds no funds.** No payable function, no `receive`, no `fallback`.
 - **Not upgradeable.** The reviewed bytecode is the running bytecode.
-- **Two roles.** The *owner* (use a multisig) adds or removes attesters and can pause writes. The *attester* (the verdictagent server key) can only call `attest`.
-- **Forward only.** A token's verdict can only be replaced by one with a later `evaluatedAt`, so an old verdict cannot be replayed over a newer one.
+- **Two roles.** The *owner* (use a multisig) adds or removes attesters and can pause writes. The *attester* (the quarn server key) can only call `attest`.
+- **Forward only.** A token's rating can only be replaced by one with a later `evaluatedAt`, so an old rating cannot be replayed over a newer one.
 - **Verifiable.** `inputsHash = keccak256(canonical JSON of the scored inputs)`. Take the snapshot from the API, re-run the open-source engine, compare.
 
 ```solidity
-function verdictOf(address token) external view returns (Verdict memory);   // evaluatedAt == 0 → none
+function ratingOf(address token) external view returns (Rating memory);   // evaluatedAt == 0 → none
 function isHealthy(address token, uint8 minScore, uint64 maxAge) external view returns (bool);
 ```
 
-`isHealthy` lets another contract refuse to touch a token that has no fresh verdict, scores below `minScore`, or is labelled COLLAPSING or DEAD:
+`isHealthy` lets another contract refuse to touch a token that has no fresh rating, scores below `minScore`, or is labelled COLLAPSING or DEAD:
 
 ```solidity
-require(IVerdictOracle(ORACLE).isHealthy(token, 55, 1 hours), "verdict: not healthy");
+require(IQuarnOracle(ORACLE).isHealthy(token, 55, 1 hours), "rating: not healthy");
 ```
 
 ## Develop
@@ -32,7 +32,7 @@ forge test --gas-report    # attest ≈ 68k gas
 
 Checklist before mainnet:
 
-- [ ] An independent review or audit of `src/VerdictOracle.sol`. It holds no funds, but other contracts may rely on `isHealthy`.
+- [ ] An independent review or audit of `src/QuarnOracle.sol`. It holds no funds, but other contracts may rely on `isHealthy`.
 - [ ] A multisig (e.g. Safe on Robinhood Chain) to be the owner.
 - [ ] A fresh attester key used for nothing else, funded with a little ETH for gas.
 - [ ] A deployer key with a little ETH, kept in an encrypted keystore (never a raw private key on the command line).
@@ -65,4 +65,4 @@ API_KEYS=<key>:attest|watch     # who may trigger onchain writes (each costs gas
 
 ## Verified locally
 
-Deployed with this script on a local chain (anvil, chain id 4663). The server then scanned a live Robinhood Chain token, wrote the verdict with `verdict_attest_token`, and read it back with `cast call verdictOf`. A second attest with identical inputs sent no transaction. Ownership was handed over, and after that the old deployer and the attester were refused admin calls. Sending ETH to the contract reverted.
+Deployed with this script on a local chain (anvil, chain id 4663). The server then scanned a live Robinhood Chain token, wrote the rating with `quarn_attest_token`, and read it back with `cast call ratingOf`. A second attest with identical inputs sent no transaction. Ownership was handed over, and after that the old deployer and the attester were refused admin calls. Sending ETH to the contract reverted.

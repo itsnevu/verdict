@@ -94,18 +94,18 @@ describe('wallet', () => {
     expect(rows.map((r) => [r.spender, r.risk, r.unlimited])).toEqual([[SPENDER_EOA, 'high', true], [SPENDER_C, 'medium', false]]);
   });
   it('prepares unsigned approve(spender, 0) and simulates each', async () => {
-    const txs = await prepareRevokes(fakeClient({ call: async ({ to }: { to: string }) => { if (to === SPENDER_C) throw new Error('reverted'); return { data: '0x' }; } } as never), 4663, W, [{ token: TOK, spender: SPENDER_EOA }, { token: SPENDER_C, spender: SPENDER_EOA }]);
+    const txs = await prepareRevokes(fakeClient({ call: async ({ to }: { to: string }) => { if (to === SPENDER_C) throw new Error('reverted'); return { data: '0x' }; } } as never), 99901, W, [{ token: TOK, spender: SPENDER_EOA }, { token: SPENDER_C, spender: SPENDER_EOA }]);
     const d = decodeFunctionData({ abi: erc20Abi, data: txs[0]!.data });
     expect(d.functionName).toBe('approve');
     expect([String(d.args![0]).toLowerCase(), d.args![1]]).toEqual([SPENDER_EOA, 0n]);
-    expect(txs[0]).toMatchObject({ chainId: 4663, to: TOK, value: '0', simulation: { ok: true } });
+    expect(txs[0]).toMatchObject({ chainId: 99901, to: TOK, value: '0', simulation: { ok: true } });
     expect(txs[1]!.simulation.ok).toBe(false);
   });
 });
 
 describe('transactions', () => {
   it('decodes the function and Approval events', async () => {
-    const d = await decodeTx(fakeClient(), { key: 'robinhood', id: 4663, name: 'Robinhood Chain', rpc: '', explorer: 'https://x' }, `0x${'1'.repeat(64)}`, async (_k, h) => (h === toFunctionSelector('approve(address,uint256)') ? 'approve(address,uint256)' : null));
+    const d = await decodeTx(fakeClient(), { key: 'elysium', id: 99901, name: 'Elysium', rpc: '', explorer: 'https://x' }, `0x${'1'.repeat(64)}`, async (_k, h) => (h === toFunctionSelector('approve(address,uint256)') ? 'approve(address,uint256)' : null));
     expect(d).toMatchObject({ status: 'success', function: { signature: 'approve(address,uint256)' }, gasUsed: '46000' });
     expect(d.events[0]).toMatchObject({ kind: 'Approval', owner: W, spender: SPENDER_C, raw: '5' });
   });
@@ -135,7 +135,7 @@ contract V {
   });
 });
 
-describe('VERDICT.md policy', () => {
+describe('QUARN.md policy', () => {
   const p = parsePolicy(`# my rules
 - never buy below score 55
 - max 100 USDC per swap
@@ -158,28 +158,28 @@ describe('VERDICT.md policy', () => {
 });
 
 describe('prove', () => {
-  it('track record measures how verdicts held', async () => {
+  it('track record measures how ratings held', async () => {
     const { svc, store } = makeSvc();
     await seed(store, new Date(Date.parse(svc.nowIso()) + 10 * 86_400_000));
     const r = await trackRecord(store, new Date(Date.parse(svc.nowIso()) + 10 * 86_400_000).toISOString(), 1);
-    expect(r.verdictsChecked).toBeGreaterThan(0);
+    expect(r.ratingsChecked).toBeGreaterThan(0);
     expect(r.accuracy).toBeGreaterThanOrEqual(0);
     expect((await trackRecord(store, svc.nowIso(), 90)).accuracy).toBeNull();
   });
   it('badge always shows the real label and escapes input', () => {
     expect(badgeSvg({ score: 22, label: 'COLLAPSING' }, '<b>')).toContain('&lt;b&gt; 22 COLLAPSING');
-    expect(badgeSvg(null, null)).toContain('no verdict');
+    expect(badgeSvg(null, null)).toContain('no rating');
   });
   it('report renders every signal', async () => {
     const { svc } = makeSvc();
     const r = await svc.scan(T.zolva);
-    const html = reportHtml({ verdict: r.verdict, brief: r.brief, history: [], contract: { owner: null, proxy: { isProxy: false }, risks: ['trading can be paused'] }, generatedAt: 'now', sources: r.sources });
+    const html = reportHtml({ rating: r.rating, brief: r.brief, history: [], contract: { owner: null, proxy: { isProxy: false }, risks: ['trading can be paused'] }, generatedAt: 'now', sources: r.sources });
     for (const s of ['liq_ratio', 'PUMP_EXHAUSTED', 'trading can be paused', 'not financial advice']) expect(html).toContain(s);
   });
 });
 
 describe('alerts to chat apps', () => {
-  const body = { kind: 'SCORE_DROP', address: TOK, detail: 'score 80 → 50', verdict: { score: 50, label: 'DECAYING', flags: ['THIN'] }, brief: 'b', ts: 'now' };
+  const body = { kind: 'SCORE_DROP', address: TOK, detail: 'score 80 → 50', rating: { score: 50, label: 'DECAYING', flags: ['THIN'] }, brief: 'b', ts: 'now' };
   it('formats Discord, Telegram and plain webhooks', () => {
     expect(formatAlert('https://discord.com/api/webhooks/1/abc', body).body).toMatchObject({ content: expect.stringContaining('SCORE_DROP') });
     expect(formatAlert('https://api.telegram.org/bot123:abc/sendMessage?chat_id=42', body).body).toMatchObject({ chat_id: '42', text: expect.stringContaining('DECAYING') });
@@ -191,24 +191,24 @@ describe('skill tools over MCP and HTTP', () => {
   it('every new tool runs and returns an envelope', async () => {
     const { svc } = withChains();
     const calls: [string, unknown][] = [
-      ['verdict_read_contract', { address: TOK }],
-      ['verdict_decode_tx', { hash: `0x${'1'.repeat(64)}`, chain: 'base' }],
-      ['verdict_wallet_holdings', { wallet: W }],
-      ['verdict_wallet_score', { wallet: W }],
-      ['verdict_wallet_approvals', { wallet: W }],
-      ['verdict_prepare_revoke', { wallet: W, all: true }],
-      ['verdict_simulate_tx', { from: W, to: TOK, data: '0x' }],
-      ['verdict_lint_solidity', { source: 'pragma solidity ^0.8.0; contract A {}' }],
-      ['verdict_check_policy', { rules: 'min score 90', action: { kind: 'swap', token: T.rushr } }],
-      ['verdict_track_record', {}],
+      ['quarn_read_contract', { address: TOK }],
+      ['quarn_decode_tx', { hash: `0x${'1'.repeat(64)}`, chain: 'base' }],
+      ['quarn_wallet_holdings', { wallet: W }],
+      ['quarn_wallet_score', { wallet: W }],
+      ['quarn_wallet_approvals', { wallet: W }],
+      ['quarn_prepare_revoke', { wallet: W, all: true }],
+      ['quarn_simulate_tx', { from: W, to: TOK, data: '0x' }],
+      ['quarn_lint_solidity', { source: 'pragma solidity ^0.8.0; contract A {}' }],
+      ['quarn_check_policy', { rules: 'min score 90', action: { kind: 'swap', token: T.rushr } }],
+      ['quarn_track_record', {}],
     ];
     for (const [name, args] of calls) {
       const out = await runTool(svc, name, args, k);
       expect(out.ok, `${name}: ${JSON.stringify(out.envelope)}`).toBe(true);
     }
-    const pol = await runTool(svc, 'verdict_check_policy', { rules: 'min score 90', action: { kind: 'swap', token: T.rushr } }, k);
+    const pol = await runTool(svc, 'quarn_check_policy', { rules: 'min score 90', action: { kind: 'swap', token: T.rushr } }, k);
     expect((pol.envelope as { data: { allowed: boolean } }).data.allowed).toBe(false);
-    const bad = await runTool(svc, 'verdict_read_contract', { address: TOK, chain: 'solana' }, k);
+    const bad = await runTool(svc, 'quarn_read_contract', { address: TOK, chain: 'solana' }, k);
     expect(bad.ok ? null : bad.envelope.error.code).toBe('UNKNOWN_CHAIN');
   });
   it('serves the report page, badge and HTTP routes', async () => {
@@ -216,7 +216,7 @@ describe('skill tools over MCP and HTTP', () => {
     const app = buildApp(svc);
     const rep = await app.inject({ url: `/report/${T.zolva}` });
     expect(rep.headers['content-type']).toContain('text/html');
-    expect(rep.body).toContain('VERDICT REPORT');
+    expect(rep.body).toContain('Quarn REPORT');
     expect(rep.headers['content-security-policy']).toContain("default-src 'none'");
     const badge = await app.inject({ url: `/badge/${T.robot}.svg` });
     expect(badge.headers['content-type']).toContain('image/svg+xml');

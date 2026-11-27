@@ -1,16 +1,16 @@
-import type { VerdictService } from '../service.js';
+import type { QuarnService } from '../service.js';
 import { runTool, toolList, type CallCtx } from './tools.js';
 
 export const PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'] as const;
-export const SERVER_INFO = { name: 'verdictagent', title: 'verdictagent: on-chain token verdicts', version: '0.1.0' };
+export const SERVER_INFO = { name: 'quarn', title: 'quarn: on-chain token ratings', version: '0.1.0' };
 
 export type JsonRpcId = string | number | null;
 export interface JsonRpcRequest { jsonrpc: '2.0'; id?: JsonRpcId; method: string; params?: Record<string, unknown> }
 export interface JsonRpcResponse { jsonrpc: '2.0'; id: JsonRpcId; result?: unknown; error?: { code: number; message: string; data?: unknown } }
 
 const INSTRUCTIONS =
-  'verdictagent judges whether an on-chain token is still alive. Call verdict_scan_token once before acting on a token, ' +
-  'verdict_agent_brief when you only need a sentence for a human, and verdict_watch_token instead of polling. ' +
+  'quarn judges whether an on-chain token is still alive. Call quarn_scan_token once before acting on a token, ' +
+  'quarn_agent_brief when you only need a sentence for a human, and quarn_watch_token instead of polling. ' +
   'Every result carries data, brief, _meta (sources, confidence, costUnits, degraded) and nextActions. Scores are deterministic, never from an LLM.';
 
 const rpcError = (id: JsonRpcId, code: number, message: string, data?: unknown): JsonRpcResponse => ({ jsonrpc: '2.0', id, error: { code, message, ...(data ? { data } : {}) } });
@@ -19,7 +19,7 @@ const rpcError = (id: JsonRpcId, code: number, message: string, data?: unknown):
  * Stateless MCP handler. Returns null for notifications (no response expected).
  * Used by both the Streamable HTTP transport (POST /mcp) and stdio.
  */
-export async function handleRpc(svc: VerdictService, msg: unknown, base: CallCtx): Promise<JsonRpcResponse | null> {
+export async function handleRpc(svc: QuarnService, msg: unknown, base: CallCtx): Promise<JsonRpcResponse | null> {
   if (!msg || typeof msg !== 'object' || (msg as JsonRpcRequest).jsonrpc !== '2.0' || typeof (msg as JsonRpcRequest).method !== 'string') {
     return rpcError((msg as { id?: JsonRpcId })?.id ?? null, -32600, 'Invalid Request: expected a JSON-RPC 2.0 object with a method');
   }
@@ -64,7 +64,7 @@ export async function handleRpc(svc: VerdictService, msg: unknown, base: CallCtx
 }
 
 /** Handles a single message or a batch. */
-export async function handleRpcPayload(svc: VerdictService, payload: unknown, ctx: CallCtx): Promise<JsonRpcResponse | JsonRpcResponse[] | null> {
+export async function handleRpcPayload(svc: QuarnService, payload: unknown, ctx: CallCtx): Promise<JsonRpcResponse | JsonRpcResponse[] | null> {
   if (Array.isArray(payload)) {
     if (!payload.length) return rpcError(null, -32600, 'Invalid Request: empty batch');
     const out = (await Promise.all(payload.map((m) => handleRpc(svc, m, ctx)))).filter((x): x is JsonRpcResponse => x !== null);

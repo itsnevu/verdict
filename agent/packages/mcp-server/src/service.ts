@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import {
-  buildBrief, collectInputs, errors, evaluate, probeMcp, type DataSource, type ProbeResult, type SourceStatus, type TokenInputs, type Verdict,
-} from '@verdictagent/core';
+  buildBrief, collectInputs, errors, evaluate, probeMcp, type DataSource, type ProbeResult, type SourceStatus, type TokenInputs, type Rating,
+} from '@quarn/core';
 import type { Cache } from './cache.js';
 import { assertPublicUrl, guardedFetch, type Resolver } from './net.js';
 import type { Logger } from './log.js';
@@ -15,7 +15,7 @@ import { dexPairs, type DexFetch } from './skills/deep.js';
 export type Oracle = Pick<OracleClient, 'read' | 'attest' | 'blockNumber' | 'writable' | 'txUrl' | 'address' | 'chainId' | 'status'>;
 
 export interface ScanResult {
-  verdict: Verdict;
+  rating: Rating;
   brief: string;
   inputs: TokenInputs;
   sources: SourceStatus[];
@@ -36,7 +36,7 @@ export interface ServiceDeps {
   resolve?: Resolver;
   /** allow plain http:// for webhooks and probes (local dev only) */
   allowInsecureUrls?: boolean;
-  /** VerdictOracle client; null when not configured */
+  /** QuarnOracle client; null when not configured */
   oracle?: Oracle | null;
   /** EVM chains for the inspect/act skills (tests inject fakes) */
   chains?: ChainRegistry;
@@ -49,7 +49,7 @@ export interface ServiceDeps {
 export const sha = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex');
 
 /** Shared business layer: both MCP and HTTP call through here. */
-export class VerdictService {
+export class QuarnService {
   readonly store: Store;
   readonly cache: Cache;
   readonly sources: DataSource[];
@@ -100,14 +100,14 @@ export class VerdictService {
     if (running) return running;
     const p = (async () => {
       const inputs = await collectInputs(address, this.sources, () => this.nowIso());
-      const verdict = evaluate(inputs);
-      if (verdict.score === null && !inputs.market) {
+      const rating = evaluate(inputs);
+      if (rating.score === null && !inputs.market) {
         if (inputs.sources.every((s) => s.method !== 'getMarket' || s.error?.includes('no pair') || s.error?.includes('unknown token'))) throw errors.notFound(address);
         throw errors.insufficient(address);
       }
-      const brief = buildBrief(verdict, inputs);
-      const res = { verdict, brief, inputs, sources: inputs.sources };
-      await this.store.saveScan({ inputs, verdict, brief, ts: inputs.now });
+      const brief = buildBrief(rating, inputs);
+      const res = { rating, brief, inputs, sources: inputs.sources };
+      await this.store.saveScan({ inputs, rating, brief, ts: inputs.now });
       if (inputs.earlyBuyers?.buys.length) await this.store.saveFundingLinks(address, inputs.earlyBuyers.buys, inputs.now);
       await this.cache.set(key, res, this.scanCacheSeconds);
       return { ...res, cached: false };

@@ -2,9 +2,9 @@ import { and, asc, desc, eq, gte, ilike, lte, or, sql } from 'drizzle-orm';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import pg from 'pg';
-import type { DeclaredTool, EarlyBuy, Label, ProbeResult, Verdict } from '@verdictagent/core';
+import type { DeclaredTool, EarlyBuy, Label, ProbeResult, Rating } from '@quarn/core';
 import * as t from '../db/schema.js';
-import type { AgentCall, AlertRow, Endpoint, ScoreRow, Store, Watch } from './types.js';
+import type { AgentCall, AlertRow, Endpoint, Invite, ScoreRow, Session, Store, User, UserKey, Watch } from './types.js';
 
 const iso = (v: string | null | undefined) => (v ? new Date(v).toISOString() : null);
 
@@ -21,12 +21,12 @@ export class PgStore implements Store {
   }
 
   async saveScan(r: Parameters<Store['saveScan']>[0]) {
-    const v = r.verdict;
+    const v = r.rating;
     await this.db.transaction(async (tx) => {
       await tx.insert(t.tokens).values({ addr: v.address, symbol: v.symbol, firstSeen: r.ts, lastScanned: r.ts })
         .onConflictDoUpdate({ target: t.tokens.addr, set: { lastScanned: r.ts, symbol: sql`coalesce(excluded.symbol, ${t.tokens.symbol})` } });
       await tx.insert(t.snapshots).values({ addr: v.address, ts: r.ts, inputs: r.inputs });
-      await tx.insert(t.scores).values({ addr: v.address, symbol: v.symbol, ts: r.ts, score: v.score, label: v.label, confidence: v.confidence, flags: v.flags, engineVersion: v.engineVersion, verdict: v, brief: r.brief, liqUsd: r.inputs.market?.liqUsd ?? null });
+      await tx.insert(t.scores).values({ addr: v.address, symbol: v.symbol, ts: r.ts, score: v.score, label: v.label, confidence: v.confidence, flags: v.flags, engineVersion: v.engineVersion, rating: v, brief: r.brief, liqUsd: r.inputs.market?.liqUsd ?? null });
     });
   }
   async saveFundingLinks(address: string, buys: EarlyBuy[], ts: string) {
@@ -35,14 +35,14 @@ export class PgStore implements Store {
   }
 
   private row(r: typeof t.scores.$inferSelect): ScoreRow {
-    return { address: r.addr, symbol: r.symbol, ts: iso(r.ts)!, score: r.score, label: r.label as Label | null, confidence: r.confidence, flags: r.flags, engineVersion: r.engineVersion, verdict: r.verdict as Verdict, brief: r.brief, liqUsd: r.liqUsd ?? null };
+    return { address: r.addr, symbol: r.symbol, ts: iso(r.ts)!, score: r.score, label: r.label as Label | null, confidence: r.confidence, flags: r.flags, engineVersion: r.engineVersion, rating: r.rating as Rating, brief: r.brief, liqUsd: r.liqUsd ?? null };
   }
   async latestScores(q: { label?: Label; minScore?: number; limit: number }) {
     const res = await this.db.execute(sql`
       select distinct on (addr) * from scores order by addr, ts desc`);
     const rows = (res.rows as Record<string, unknown>[]).map((r) => this.row({
       id: r.id as number, addr: r.addr as string, symbol: r.symbol as string | null, ts: String(r.ts), score: r.score as number | null, label: r.label as string | null,
-      confidence: Number(r.confidence), flags: r.flags as string[], engineVersion: r.engine_version as string, verdict: r.verdict, brief: r.brief as string, liqUsd: r.liq_usd === null || r.liq_usd === undefined ? null : Number(r.liq_usd),
+      confidence: Number(r.confidence), flags: r.flags as string[], engineVersion: r.engine_version as string, rating: r.rating, brief: r.brief as string, liqUsd: r.liq_usd === null || r.liq_usd === undefined ? null : Number(r.liq_usd),
     }));
     return rows
       .filter((s) => (!q.label || s.label === q.label) && (q.minScore === undefined || (s.score ?? -1) >= q.minScore))
@@ -126,7 +126,7 @@ export class PgStore implements Store {
     return Number(r?.n ?? 0);
   }
   async scanCalls() {
-    const rows = await this.db.select().from(t.agentCalls).where(and(eq(t.agentCalls.tool, 'verdict_scan_token'), eq(t.agentCalls.ok, true), eq(t.agentCalls.authenticated, true)));
+    const rows = await this.db.select().from(t.agentCalls).where(and(eq(t.agentCalls.tool, 'quarn_scan_token'), eq(t.agentCalls.ok, true), eq(t.agentCalls.authenticated, true)));
     return rows.filter((r) => r.addr).map((r) => ({ agentId: r.agentId, tool: r.tool, address: r.addr, ts: iso(r.ts)!, costUnits: r.costUnits, durationMs: r.durationMs, ok: r.ok, quotaKey: r.quotaKey ?? '', authenticated: r.authenticated }));
   }
 
@@ -138,6 +138,60 @@ export class PgStore implements Store {
     const cur = await this.scopesFor(k);
     const next = [...new Set([...cur, ...s])];
     await this.db.insert(t.scopes).values({ apiKey: k, scopes: next, createdAt: new Date().toISOString() }).onConflictDoUpdate({ target: t.scopes.apiKey, set: { scopes: next } });
+  }
+
+  async dropScopes(k: string) { await this.db.delete(t.scopes).where(eq(t.scopes.apiKey, k)); }
+
+  async createInvite(i: Invite) {
+    await this.db.insert(t.invites).values({ codeHash: i.codeHash, label: i.label, maxUses: i.maxUses, uses: i.uses, createdAt: i.createdAt, expiresAt: i.expiresAt, revoked: i.revoked });
+  }
+  async listInvites() {
+    const rows = await this.db.select().from(t.invites).orderBy(desc(t.invites.createdAt));
+    return rows.map((r) => ({ codeHash: r.codeHash, label: r.label, maxUses: r.maxUses, uses: r.uses, createdAt: iso(r.createdAt)!, expiresAt: iso(r.expiresAt), revoked: r.revoked }));
+  }
+  async revokeInvite(h: string) {
+    const r = await this.db.update(t.invites).set({ revoked: true }).where(eq(t.invites.codeHash, h)).returning({ h: t.invites.codeHash });
+    return r.length > 0;
+  }
+  /** one conditional UPDATE, so two sign-ups cannot both take the last use */
+  async redeemInvite(h: string, now: string) {
+    const r = await this.db.update(t.invites).set({ uses: sql`${t.invites.uses} + 1` })
+      .where(and(eq(t.invites.codeHash, h), eq(t.invites.revoked, false), sql`${t.invites.uses} < ${t.invites.maxUses}`, or(sql`${t.invites.expiresAt} is null`, sql`${t.invites.expiresAt} > ${now}`)))
+      .returning({ h: t.invites.codeHash });
+    return r.length > 0;
+  }
+  async getUser(a: string) {
+    const [r] = await this.db.select().from(t.users).where(eq(t.users.address, a)).limit(1);
+    return r ? { address: r.address, createdAt: iso(r.createdAt)!, lastLoginAt: iso(r.lastLoginAt)! } : null;
+  }
+  async createUser(u: User) { await this.db.insert(t.users).values(u).onConflictDoNothing(); }
+  async touchUser(a: string, now: string) { await this.db.update(t.users).set({ lastLoginAt: now }).where(eq(t.users.address, a)); }
+  async putNonce(n: string, exp: string) {
+    await this.db.insert(t.authNonces).values({ nonce: n, expiresAt: exp });
+    await this.db.delete(t.authNonces).where(lte(t.authNonces.expiresAt, new Date().toISOString())); // keep the table small
+  }
+  async takeNonce(n: string, now: string) {
+    const r = await this.db.delete(t.authNonces).where(eq(t.authNonces.nonce, n)).returning({ exp: t.authNonces.expiresAt });
+    return !!r[0] && iso(r[0].exp)! > now;
+  }
+  async createSession(s: Session) { await this.db.insert(t.sessions).values(s); }
+  async getSession(h: string, now: string) {
+    const [r] = await this.db.select().from(t.sessions).where(and(eq(t.sessions.tokenHash, h), gte(t.sessions.expiresAt, now))).limit(1);
+    return r ? { tokenHash: r.tokenHash, address: r.address, createdAt: iso(r.createdAt)!, expiresAt: iso(r.expiresAt)! } : null;
+  }
+  async deleteSession(h: string) { await this.db.delete(t.sessions).where(eq(t.sessions.tokenHash, h)); }
+  async createUserKey(k: UserKey) { await this.db.insert(t.userKeys).values(k); }
+  async listUserKeys(a: string) {
+    const rows = await this.db.select().from(t.userKeys).where(eq(t.userKeys.address, a)).orderBy(desc(t.userKeys.createdAt));
+    return rows.map((r) => ({ id: r.id, keyHash: r.keyHash, address: r.address, label: r.label, prefix: r.prefix, scopes: r.scopes, createdAt: iso(r.createdAt)!, revokedAt: iso(r.revokedAt) }));
+  }
+  async revokeUserKey(a: string, id: string, now: string) {
+    return this.db.transaction(async (tx) => {
+      const r = await tx.update(t.userKeys).set({ revokedAt: now }).where(and(eq(t.userKeys.id, id), eq(t.userKeys.address, a), sql`${t.userKeys.revokedAt} is null`)).returning({ h: t.userKeys.keyHash });
+      if (!r[0]) return false;
+      await tx.delete(t.scopes).where(eq(t.scopes.apiKey, r[0].h));
+      return true;
+    });
   }
 
   /** keep at least 30 days of snapshots */

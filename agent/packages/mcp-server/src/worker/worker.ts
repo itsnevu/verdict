@@ -1,6 +1,6 @@
 import { guardedFetch } from '../net.js';
 import { formatAlert, type AlertBody } from '../skills/notify.js';
-import type { VerdictService } from '../service.js';
+import type { QuarnService } from '../service.js';
 import { dedupeKey, evaluateAlerts } from './alerts.js';
 import { uniswapLink } from '../skills/deep.js';
 
@@ -17,7 +17,7 @@ export interface WorkerOpts {
  * and deduped by {addr}:{kind}:{hour}, then delivered to every active watcher of that token.
  * Polls every 60s ± jitter (staggered), 10 min when the token shows no 6h activity.
  */
-export async function tick(svc: VerdictService, o: WorkerOpts = {}) {
+export async function tick(svc: QuarnService, o: WorkerOpts = {}) {
   const now = svc.now();
   const nowIso = now.toISOString();
   const interval = (o.intervalSeconds ?? 60) * 1000;
@@ -48,7 +48,7 @@ export async function tick(svc: VerdictService, o: WorkerOpts = {}) {
           const key = dedupeKey(address, a.kind, nowIso);
           const fresh = await svc.store.insertAlert({ dedupeKey: key, address, kind: a.kind, ts: nowIso, payload: { ...a.payload, detail: a.detail, score: current.score, label: current.label }, delivered: false });
           if (!fresh) continue;
-          const body = { kind: a.kind, address, detail: a.detail, verdict: { score: current.score, label: current.label, flags: current.flags }, brief: current.brief, ts: nowIso };
+          const body = { kind: a.kind, address, detail: a.detail, rating: { score: current.score, label: current.label, flags: current.flags }, brief: current.brief, ts: nowIso };
           const targets = [...new Set((await svc.store.watchersOf(address, nowIso)).map((w) => w.webhookUrl).filter((u): u is string => !!u))];
           let delivered = 0;
           for (const url of targets) if (await deliver(url, body)) delivered++;
@@ -62,8 +62,8 @@ export async function tick(svc: VerdictService, o: WorkerOpts = {}) {
         for (const sw of (await svc.store.watchersOf(address, nowIso)).filter((x) => x.stopLossBelow && current.score! < x.stopLossBelow && (prev === null || prev >= x.stopLossBelow))) {
           const key = dedupeKey(address, `STOP_LOSS_${sw.stopLossBelow}`, nowIso);
           if (!(await svc.store.insertAlert({ dedupeKey: key, address, kind: 'STOP_LOSS', ts: nowIso, payload: { threshold: sw.stopLossBelow, score: current.score }, delivered: false }))) continue;
-          const exit = uniswapLink('robinhood', address, 'NATIVE');
-          const body = { kind: 'STOP_LOSS', address, detail: `score ${current.score} fell below your stop-loss of ${sw.stopLossBelow}. Exit prepared, you sign: ${exit}`, verdict: { score: current.score, label: current.label, flags: current.flags }, brief: current.brief, ts: nowIso };
+          const exit = uniswapLink('elysium', address, 'NATIVE');
+          const body = { kind: 'STOP_LOSS', address, detail: `score ${current.score} fell below your stop-loss of ${sw.stopLossBelow}. Exit prepared, you sign: ${exit}`, rating: { score: current.score, label: current.label, flags: current.flags }, brief: current.brief, ts: nowIso };
           const ok = sw.webhookUrl ? await deliver(sw.webhookUrl, body) : false;
           fired.push({ address, kind: 'STOP_LOSS', key, delivered: ok ? 1 : 0 });
         }
@@ -81,7 +81,7 @@ export async function tick(svc: VerdictService, o: WorkerOpts = {}) {
 }
 
 /** Long-running loop with graceful stop. */
-export function startWorker(svc: VerdictService, o: WorkerOpts = {}) {
+export function startWorker(svc: QuarnService, o: WorkerOpts = {}) {
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let running: Promise<unknown> = Promise.resolve();

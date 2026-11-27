@@ -20,15 +20,15 @@ describe('seed data', () => {
     expect(lb.agents.at(-1).hitRate).toBeLessThan(lb.agents[0].hitRate);
     for (let i = 1; i < lb.agents.length; i++) expect(lb.agents[i - 1].hitRate).toBeGreaterThanOrEqual(lb.agents[i].hitRate);
 
-    const search = await runTool(svc, 'verdict_registry_search', { minTrust: 0 }, { agentId: 't', apiKey: null });
+    const search = await runTool(svc, 'quarn_registry_search', { minTrust: 0 }, { agentId: 't', apiKey: null });
     expect(search.ok).toBe(true);
     const rows = (search.envelope as { data: { url: string; trust: number }[] }).data;
     expect(rows[0]!.url).toBe('https://quotes.basedbot.example/mcp');
     expect(rows.find((x) => x.url.includes('sniper'))!.trust).toBeLessThanOrEqual(40);
 
-    const runners = await runTool(svc, 'verdict_list_runners', { label: 'HEALTHY' }, { agentId: 't', apiKey: null });
+    const runners = await runTool(svc, 'quarn_list_runners', { label: 'HEALTHY' }, { agentId: 't', apiKey: null });
     expect((runners.envelope as { data: unknown[] }).data.length).toBeGreaterThan(0);
-    const hist = await runTool(svc, 'verdict_token_history', { address: '0x000000000000000000000000000000000000a002', hours: 48 }, { agentId: 't', apiKey: null });
+    const hist = await runTool(svc, 'quarn_token_history', { address: '0x000000000000000000000000000000000000a002', hours: 48 }, { agentId: 't', apiKey: null });
     expect((hist.envelope as { data: unknown[] }).data.length).toBe(25);
   });
 });

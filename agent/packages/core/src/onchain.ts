@@ -1,11 +1,11 @@
 import { keccak256, stringToHex, toHex, type Hex } from 'viem';
-import type { Flag, Label, TokenInputs, Verdict } from './types.js';
+import type { Flag, Label, TokenInputs, Rating } from './types.js';
 
-/** Order must match `VerdictOracle.Label`. */
+/** Order must match `QuarnOracle.Label`. */
 export const LABEL_INDEX: Record<Label, number> = { HEALTHY: 0, WATCH: 1, DECAYING: 2, COLLAPSING: 3, DEAD: 4 };
 export const LABELS_BY_INDEX: Label[] = ['HEALTHY', 'WATCH', 'DECAYING', 'COLLAPSING', 'DEAD'];
 
-/** Bit positions must match `VerdictOracle.FLAG_*`. */
+/** Bit positions must match `QuarnOracle.FLAG_*`. */
 export const FLAG_BITS: Record<Flag, number> = {
   PUMP_EXHAUSTED: 1 << 0, MC_COLLAPSED: 1 << 1, THIN: 1 << 2, INSIDER_HEAVY: 1 << 3,
   WASH_SUSPECT: 1 << 4, BUNDLED: 1 << 5, FRESH: 1 << 6, LOW_CONFIDENCE: 1 << 7,
@@ -24,7 +24,7 @@ export function canonicalJson(v: unknown): string {
 
 /**
  * keccak256 commitment to the scored inputs. Anyone holding the snapshot can recompute it
- * and re-run the engine to check an onchain verdict.
+ * and re-run the engine to check an onchain rating.
  */
 export function inputsHash(i: TokenInputs): Hex {
   return keccak256(stringToHex(canonicalJson(i)));
@@ -35,7 +35,7 @@ export function bytes32Text(s: string): Hex {
   return toHex(s, { size: 32 });
 }
 
-export interface OracleVerdict {
+export interface OracleRating {
   score: number;
   label: number;
   confidenceBps: number;
@@ -47,8 +47,8 @@ export interface OracleVerdict {
   attester: Hex;
 }
 
-/** Maps an engine verdict to the contract struct. Returns null when there is no verdict to attest. */
-export function toOracleVerdict(v: Verdict, i: TokenInputs, sourceBlock: bigint): OracleVerdict | null {
+/** Maps an engine rating to the contract struct. Returns null when there is no rating to attest. */
+export function toOracleRating(v: Rating, i: TokenInputs, sourceBlock: bigint): OracleRating | null {
   if (v.score === null || v.label === null) return null;
   return {
     score: Math.max(0, Math.min(100, Math.round(v.score))),
@@ -63,7 +63,7 @@ export function toOracleVerdict(v: Verdict, i: TokenInputs, sourceBlock: bigint)
   };
 }
 
-export const VERDICT_ORACLE_ABI = [
+export const QUARN_ORACLE_ABI = [
   {
     type: 'function', name: 'attest', stateMutability: 'nonpayable', outputs: [],
     inputs: [
@@ -75,7 +75,7 @@ export const VERDICT_ORACLE_ABI = [
     ],
   },
   {
-    type: 'function', name: 'verdictOf', stateMutability: 'view',
+    type: 'function', name: 'ratingOf', stateMutability: 'view',
     inputs: [{ name: 'token', type: 'address' }],
     outputs: [{ name: '', type: 'tuple', components: [
       { name: 'score', type: 'uint8' }, { name: 'label', type: 'uint8' }, { name: 'confidenceBps', type: 'uint16' }, { name: 'flags', type: 'uint32' },

@@ -1,0 +1,94 @@
+import { createHash, randomBytes } from 'node:crypto';
+import { getAddress, isAddress, verifyMessage, type Hex } from 'viem';
+import { parseSiweMessage } from 'viem/siwe';
+import { keyHash } from './mcp/tools.js';
+import type { Store, UserKey } from './store/types.js';
+
+/**
+ * Dashboard accounts, invite-only.
+ * - Sign-In with Ethereum (EIP-4361): the wallet signs a message, no transaction and no gas.
+ * - A wallet becomes an account the first time it signs in with a valid invite code.
+ * - Invite codes, nonces, session tokens and API keys are stored only as hashes.
+ * - Keys made here get scopes read + watch + registry. Never attest: attestations spend the server's gas.
+ */
+export const USER_KEY_SCOPES = ['read', 'watch', 'registry'] as const;
+export const NONCE_TTL_MS = 10 * 60_000;
+
+export interface AccountsConfig { domain: string; sessionTtlHours: number; maxKeysPerUser: number }
+export type Fail = { ok: false; status: number; code: string; message: string };
+
+const sha = (kind: string, v: string) => createHash('sha256').update(`quarn-${kind}:${v}`).digest('hex');
+export const inviteHash = (code: string) => sha('invite', code.trim().toUpperCase());
+export const sessionHash = (token: string) => sha('session', token);
+const fail = (status: number, code: string, message: string): Fail => ({ ok: false, status, code, message });
+
+/** Human-friendly invite code: QRN-XXXX-XXXX (no 0/O/1/I). */
+export function newInviteCode() {
+  const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const b = randomBytes(8);
+  const s = [...b].map((x) => abc[x % abc.length]).join('');
+  return `QRN-${s.slice(0, 4)}-${s.slice(4)}`;
+}
+
+export async function issueNonce(store: Store, now = Date.now()) {
+  const nonce = randomBytes(16).toString('hex');
+  await store.putNonce(nonce, new Date(now + NONCE_TTL_MS).toISOString());
+  return nonce;
+}
+
+export async function signIn(store: Store, cfg: AccountsConfig, input: { message?: unknown; signature?: unknown; invite?: unknown }, now = Date.now()):
+  Promise<{ ok: true; token: string; address: string; expiresAt: string; created: boolean } | Fail> {
+  if (typeof input.message !== 'string' || typeof input.signature !== 'string' || !/^0x[0-9a-fA-F]+$/.test(input.signature)) {
+    return fail(400, 'BAD_REQUEST', 'send the signed message and its signature');
+  }
+  const m = parseSiweMessage(input.message);
+  if (!m.address || !isAddress(m.address) || !m.nonce || !m.domain) return fail(400, 'BAD_MESSAGE', 'not a Sign-In with Ethereum message');
+  // APP_DOMAIN may list several hosts, comma separated (e.g. app.quarn.xyz,app.localhost:3001)
+  const allowed = cfg.domain.split(',').map((d) => d.trim()).filter(Boolean);
+  if (!allowed.includes(m.domain)) return fail(401, 'WRONG_DOMAIN', `this message was made for ${m.domain}, not ${allowed.join(' or ')}`);
+  if (m.expirationTime && m.expirationTime.getTime() <= now) return fail(401, 'EXPIRED', 'the sign-in message has expired; sign again');
+  if (m.issuedAt && m.issuedAt.getTime() > now + 5 * 60_000) return fail(401, 'BAD_MESSAGE', 'the message is dated in the future');
+
+  const valid = await verifyMessage({ address: m.address, message: input.message, signature: input.signature as Hex }).catch(() => false);
+  if (!valid) return fail(401, 'SIGNATURE_INVALID', 'the signature does not match the wallet');
+
+  const address = getAddress(m.address).toLowerCase();
+  const nowIso = new Date(now).toISOString();
+  const existing = await store.getUser(address);
+  const invite = typeof input.invite === 'string' ? input.invite.trim() : '';
+  // ask for an invite before spending the nonce, so the same signed message can be retried with a code
+  if (!existing && !invite) return fail(403, 'INVITE_REQUIRED', 'Quarn is invite-only for now. Enter your invite code.');
+
+  if (!(await store.takeNonce(m.nonce, nowIso))) return fail(401, 'NONCE_INVALID', 'this sign-in request was already used or expired; sign again');
+  if (!existing) {
+    if (!(await store.redeemInvite(inviteHash(invite), nowIso))) return fail(403, 'INVITE_INVALID', 'that invite code is not valid, used up or expired');
+    await store.createUser({ address, createdAt: nowIso, lastLoginAt: nowIso });
+  } else {
+    await store.touchUser(address, nowIso);
+  }
+  const token = `qs_${randomBytes(32).toString('base64url')}`;
+  const expiresAt = new Date(now + cfg.sessionTtlHours * 3_600_000).toISOString();
+  await store.createSession({ tokenHash: sessionHash(token), address, createdAt: nowIso, expiresAt });
+  return { ok: true, token, address, expiresAt, created: !existing };
+}
+
+/** The signed-in wallet for a session token, or null. */
+export async function sessionUser(store: Store, token: string | undefined, now = Date.now()) {
+  if (!token || !token.startsWith('qs_')) return null;
+  const s = await store.getSession(sessionHash(token), new Date(now).toISOString());
+  return s ? s.address : null;
+}
+
+export const publicKey = (k: UserKey) => ({ id: k.id, label: k.label, prefix: k.prefix, scopes: k.scopes, createdAt: k.createdAt, revokedAt: k.revokedAt });
+
+export async function createKey(store: Store, cfg: AccountsConfig, address: string, label: unknown, now = Date.now()):
+  Promise<{ ok: true; key: string; meta: ReturnType<typeof publicKey> } | Fail> {
+  const name = typeof label === 'string' && label.trim() ? label.trim().slice(0, 60) : 'Untitled key';
+  const live = (await store.listUserKeys(address)).filter((k) => !k.revokedAt);
+  if (live.length >= cfg.maxKeysPerUser) return fail(409, 'KEY_LIMIT', `you can have ${cfg.maxKeysPerUser} live keys; revoke one first`);
+  const key = `qrn_${randomBytes(24).toString('base64url')}`;
+  const k: UserKey = { id: randomBytes(6).toString('hex'), keyHash: keyHash(key), address, label: name, prefix: key.slice(0, 8), scopes: [...USER_KEY_SCOPES], createdAt: new Date(now).toISOString(), revokedAt: null };
+  await store.grantScopes(k.keyHash, k.scopes);
+  await store.createUserKey(k);
+  return { ok: true, key, meta: publicKey(k) };
+}

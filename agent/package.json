@@ -1,5 +1,5 @@
 {
-  "name": "verdictagent",
+  "name": "quarn",
   "private": true,
   "type": "module",
   "engines": {
@@ -11,7 +11,8 @@
     "lint": "node scripts/lint.mjs",
     "test": "vitest run",
     "seed": "node packages/mcp-server/dist/seed.js",
-    "smoke": "node scripts/smoke.mjs"
+    "smoke": "node scripts/smoke.mjs",
+    "invite": "node packages/mcp-server/dist/invite.js"
   },
   "devDependencies": {
     "@types/node": "^22.20.5",

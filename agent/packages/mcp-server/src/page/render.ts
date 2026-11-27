@@ -1,4 +1,4 @@
-import type { Envelope, ErrorEnvelope, Verdict } from '@verdictagent/core';
+import type { Envelope, ErrorEnvelope, Rating } from '@quarn/core';
 
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 const fmt = (v: number | null, dp = 3) => (v === null ? '<span class="na">n/a</span>' : esc(Math.round(v * 10 ** dp) / 10 ** dp));
@@ -11,7 +11,7 @@ main{max-width:980px;margin:0 auto;padding:32px 16px 64px}
 h1{font-size:28px;letter-spacing:-.02em;margin:0 0 4px}.sub{color:var(--soft);margin:0 0 24px}
 form{display:flex;gap:8px;margin-bottom:28px}input{flex:1;min-width:0;padding:10px 12px;border:1.5px solid var(--ink);background:transparent;color:inherit;font:14px ui-monospace,monospace}
 button{padding:10px 16px;border:1.5px solid var(--ink);background:var(--ink);color:var(--paper);font:600 13px ui-monospace,monospace;cursor:pointer}
-.verdict{display:grid;grid-template-columns:auto 1fr;gap:6px 24px;align-items:baseline;border:1.5px solid var(--ink);padding:18px;margin-bottom:20px}
+.rating{display:grid;grid-template-columns:auto 1fr;gap:6px 24px;align-items:baseline;border:1.5px solid var(--ink);padding:18px;margin-bottom:20px}
 .score{font-size:64px;font-weight:800;line-height:1;grid-row:span 3}.label{font:700 14px ui-monospace,monospace;letter-spacing:.12em}
 .HEALTHY{color:var(--blue)}.WATCH{color:var(--ink)}.DECAYING,.COLLAPSING,.DEAD{color:var(--red)}
 .mono{font-family:ui-monospace,monospace;font-size:13px}.na{color:var(--soft)}
@@ -30,11 +30,11 @@ export function renderPage(o: { address?: string; result?: { ok: true; envelope:
     body = `<div class="err"><b>${esc(e.code)}</b>: ${esc(e.message)}<br><span class="mono">fix: ${esc(e.fix)}</span></div>`;
   } else if (o.result?.ok) {
     const env = o.result.envelope;
-    const v = env.data as Verdict;
+    const v = env.data as Rating;
     body = `
-<section class="verdict" aria-label="verdict">
+<section class="rating" aria-label="rating">
   <div class="score">${esc(v.score ?? '–')}</div>
-  <div class="label ${esc(v.label)}">${esc(v.label ?? 'NO VERDICT')}</div>
+  <div class="label ${esc(v.label)}">${esc(v.label ?? 'NO Quarn')}</div>
   <div class="mono">confidence ${esc(v.confidence)} · engine ${esc(v.engineVersion)}${env._meta.degraded ? ' · <b>degraded</b>' : ''}</div>
   <div class="mono">${esc(v.symbol ?? '')} ${esc(v.address)}</div>
 </section>
@@ -49,15 +49,15 @@ export function renderPage(o: { address?: string; result?: { ok: true; envelope:
 </table></div>
 ${v.overrides.length ? `<h2>Overrides</h2><ul class="mono">${v.overrides.map((x) => `<li>${esc(x.rule)}: ${esc(x.effect)}</li>`).join('')}</ul>` : ''}
 <h2>Sources</h2>
-<div class="wrap"><table><caption class="sr">Data sources used for this verdict</caption><thead><tr><th scope="col">source</th><th scope="col">method</th><th scope="col">fetched (UTC)</th><th scope="col">complete</th></tr></thead>
+<div class="wrap"><table><caption class="sr">Data sources used for this rating</caption><thead><tr><th scope="col">source</th><th scope="col">method</th><th scope="col">fetched (UTC)</th><th scope="col">complete</th></tr></thead>
 <tbody>${env._meta.sources.map((s) => `<tr><td class="mono">${esc(s.name)}</td><td class="mono">${esc(s.method)}</td><td class="mono">${esc(s.fetchedAt)}</td><td class="mono">${s.complete ? 'yes' : `no <span class="na">${esc(s.error ?? '')}</span>`}</td></tr>`).join('')}</tbody></table></div>`;
   }
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>verdictagent: is this token still alive?</title>
-<meta name="description" content="Deterministic, explainable on-chain verdicts for AI agents: score, label, confidence and every signal behind it.">
+<title>quarn: is this token still alive?</title>
+<meta name="description" content="Deterministic, explainable on-chain ratings for AI agents: score, label, confidence and every signal behind it.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230E0C0A'/%3E%3Cpath d='M8 8l8 16 8-16' fill='none' stroke='%23F1ECE3' stroke-width='3.4'/%3E%3Crect x='22' y='21' width='6' height='6' fill='%23FF3B12'/%3E%3C/svg%3E">
 <style>${CSS}</style></head><body><main>
-<h1>verdictagent</h1><p class="sub">Is this token still alive? A deterministic verdict, explained signal by signal.</p>
+<h1>quarn</h1><p class="sub">Is this token still alive? A deterministic rating, explained signal by signal.</p>
 <form method="get" action="/"><input name="address" placeholder="0x… token address" value="${esc(o.address ?? '')}" aria-label="token address" required pattern="0x[0-9a-fA-F]{40}"><button type="submit">Judge</button></form>
 ${body}
 <footer>MCP: <span class="mono">POST /mcp</span> · HTTP: <span class="mono">GET /v1/scan/:address</span> · <a href="/v1/health">health</a></footer>

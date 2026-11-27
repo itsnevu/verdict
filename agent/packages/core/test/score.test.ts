@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   SIGNALS, buildBrief, bundleShare, evaluate, labelFor, piecewise, wordCount, type TokenInputs,
-} from '@verdictagent/core';
+} from '@quarn/core';
 
 const fx = (n: string): TokenInputs =>
   JSON.parse(readFileSync(fileURLToPath(new URL(`../../../test/fixtures/${n}.json`, import.meta.url)), 'utf8'));
@@ -180,9 +180,9 @@ describe('brief', () => {
   it('matches the documented zolva shape', () => {
     const i = fx('zolva');
     const b = buildBrief(evaluate(i), i);
-    expect(b).toMatch(/^ZOLVA skor \d+ \((DECAYING|COLLAPSING|DEAD), confidence 1\)\./);
-    expect(b).toContain('Volume 6 jam 3.1× market cap tapi laju turun 71% dibanding 24 jam');
-    expect(b).toContain('Likuiditas 14% MC.');
+    expect(b).toMatch(/^ZOLVA scores \d+ \((DECAYING|COLLAPSING|DEAD), confidence 1\)\./);
+    expect(b).toContain('6h volume is 3.1× market cap but the pace fell 71% against 24h');
+    expect(b).toContain('Liquidity 14% of MC.');
     expect(b).toContain('PUMP_EXHAUSTED');
   });
   it('obeys the rules for every fixture', () => {
@@ -197,20 +197,20 @@ describe('brief', () => {
   it('low confidence names the missing signals', () => {
     const i = fx('degraded');
     const b = buildBrief(evaluate(i), i);
-    expect(b).toContain('sinyal hilang');
+    expect(b).toContain('missing signals');
     expect(b).toContain('top10_share');
   });
   it('covers the other templates', () => {
-    const r = fx('robot'); expect(buildBrief(evaluate(r), r)).toContain('10 holder teratas memegang 82%');
+    const r = fx('robot'); expect(buildBrief(evaluate(r), r)).toContain('Top 10 holders own 82%');
     const d = fx('rushr'); d.market = { ...d.market!, vol24hUsd: 0, vol6hUsd: 0 };
-    expect(buildBrief(evaluate(d), d)).toContain('Tidak ada volume 24 jam');
+    expect(buildBrief(evaluate(d), d)).toContain('No volume in 24h');
     const h = fx('rushr'); h.contract = { honeypot: true, sellFails: null, lpLocked: null };
     expect(buildBrief(evaluate(h), h)).toContain('honeypot');
     const c = fx('nifty'); c.market = { ...c.market!, vol24hUsd: c.market!.mcUsd * 12, vol6hUsd: c.market!.mcUsd * 12 };
-    expect(buildBrief(evaluate(c), c)).toContain('nilai pasar sudah runtuh');
+    expect(buildBrief(evaluate(c), c)).toContain('the market value has collapsed');
     const n = fx('degraded'); n.market = null;
-    expect(buildBrief(evaluate(n), n)).toContain('belum bisa diputus');
-    const ok = fx('rushr'); expect(buildBrief(evaluate(ok), ok)).toMatch(/laju (naik|turun)/);
+    expect(buildBrief(evaluate(n), n)).toContain('cannot be rated yet');
+    const ok = fx('rushr'); expect(buildBrief(evaluate(ok), ok)).toMatch(/pace (up|down)/);
   });
 });
 

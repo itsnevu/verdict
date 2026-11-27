@@ -25,7 +25,7 @@ export class DexScreenerSource implements DataSource {
         if (!res.ok) throw new Error(`dexscreener ${res.status}`);
         return (await res.json()) as unknown;
       }, { retries: 2, ...this.opts.retry });
-      const out = parseDexScreener(body, address, this.opts.chainId ?? 'robinhood');
+      const out = parseDexScreener(body, address, this.opts.chainId ?? 'elysium');
       if (!out) return incomplete(this.name, 'no pair for this token on the configured chain');
       const r: SourceResult<MarketData> = { data: out, fetchedAt: nowIso(), source: this.name, complete: true };
       this.last.set(address, r);

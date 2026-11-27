@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BasedBotSource, DexScreenerSource, MockSource, RpcSource, type DataSource, type TokenInputs } from '@verdictagent/core';
+import { BasedBotSource, DexScreenerSource, MockSource, RpcSource, type DataSource, type TokenInputs } from '@quarn/core';
 import type { Config } from './config.js';
 
 /** Locate the bundled synthetic fixtures (repo checkout or Docker image). */

@@ -32,7 +32,7 @@ export const scores = pgTable('scores', {
   confidence: doublePrecision('confidence').notNull(),
   flags: jsonb('flags').$type<string[]>().notNull(),
   engineVersion: text('engine_version').notNull(),
-  verdict: jsonb('verdict').notNull(),
+  rating: jsonb('rating').notNull(),
   brief: text('brief').notNull(),
   liqUsd: doublePrecision('liq_usd'),
 }, (t) => [index('scores_addr_ts').on(t.addr, t.ts.desc()), index('scores_score').on(t.score)]);
@@ -106,3 +106,43 @@ export const watches = pgTable('watches', {
   argsHash: text('args_hash').notNull(),
   stopLossBelow: integer('stop_loss_below'),
 }, (t) => [uniqueIndex('watches_owner_idem').on(t.ownerKey, t.idemKey), index('watches_next_poll').on(t.nextPollAt), index('watches_addr').on(t.addr)]);
+
+// ── dashboard accounts (invite-only); codes, session tokens and keys are stored only as hashes ──
+export const invites = pgTable('invites', {
+  codeHash: text('code_hash').primaryKey(),
+  label: text('label').notNull(),
+  maxUses: integer('max_uses').notNull(),
+  uses: integer('uses').notNull().default(0),
+  createdAt: ts('created_at').notNull(),
+  expiresAt: ts('expires_at'),
+  revoked: boolean('revoked').notNull().default(false),
+});
+
+export const users = pgTable('users', {
+  address: text('address').primaryKey(),
+  createdAt: ts('created_at').notNull(),
+  lastLoginAt: ts('last_login_at').notNull(),
+});
+
+export const authNonces = pgTable('auth_nonces', {
+  nonce: text('nonce').primaryKey(),
+  expiresAt: ts('expires_at').notNull(),
+});
+
+export const sessions = pgTable('sessions', {
+  tokenHash: text('token_hash').primaryKey(),
+  address: text('address').notNull(),
+  createdAt: ts('created_at').notNull(),
+  expiresAt: ts('expires_at').notNull(),
+}, (t) => [index('sessions_address').on(t.address)]);
+
+export const userKeys = pgTable('user_keys', {
+  id: text('id').primaryKey(),
+  keyHash: text('key_hash').notNull(),
+  address: text('address').notNull(),
+  label: text('label').notNull(),
+  prefix: text('prefix').notNull(),
+  scopes: jsonb('scopes').$type<string[]>().notNull(),
+  createdAt: ts('created_at').notNull(),
+  revokedAt: ts('revoked_at'),
+}, (t) => [index('user_keys_address').on(t.address), uniqueIndex('user_keys_hash').on(t.keyHash)]);

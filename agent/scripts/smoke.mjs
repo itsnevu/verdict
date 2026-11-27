@@ -8,11 +8,11 @@ import { dirname, join } from 'node:path';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const server = join(root, 'packages/mcp-server/dist/server.js');
-const stdioBin = join(root, 'packages/mcp-server/bin/verdict-mcp');
+const stdioBin = join(root, 'packages/mcp-server/bin/quarn-mcp');
 const PORT = 18080 + Math.floor(Math.random() * 500);
 const BASE = `http://127.0.0.1:${PORT}`;
-// CRCL on Robinhood Chain: a liquid token so the live check is stable
-const REAL = (process.env.SMOKE_REAL_TOKEN ?? '0xdf0992e440dd0be65bd8439b609d6d4366bf1cb5').toLowerCase();
+// KNTQ on Elysium: the most liquid token, so the live check is stable
+const REAL = (process.env.SMOKE_REAL_TOKEN ?? '0xe45a355d9e9cad2ad85f2d03e3ee3102a036acf0').toLowerCase();
 const FIX = '0x000000000000000000000000000000000000a002';
 
 let failures = 0;
@@ -44,10 +44,10 @@ try {
   ok(!hb.data.sources.some((x) => x.name === 'basedbot'), 'DISABLE_SOURCES removes the adapter');
 
   const init = await rpc({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'smoke', version: '1' } } });
-  ok(init.result?.serverInfo?.name === 'verdictagent', 'MCP initialize');
+  ok(init.result?.serverInfo?.name === 'quarn', 'MCP initialize');
   const list = await rpc({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
   ok(list.result?.tools?.length === 31, `MCP tools/list → ${list.result?.tools?.length} tools`);
-  const call = await rpc({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'verdict_scan_token', arguments: { address: FIX } } }, { 'x-agent-id': 'smoke-agent' });
+  const call = await rpc({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'quarn_scan_token', arguments: { address: FIX } } }, { 'x-agent-id': 'smoke-agent' });
   ok(envelopeOk(call.result?.structuredContent), 'MCP tools/call returns a valid envelope');
   ok(call.result?.structuredContent?.data?.flags?.includes('PUMP_EXHAUSTED'), 'fixture ZOLVA → PUMP_EXHAUSTED');
 
@@ -83,12 +83,12 @@ await new Promise((resolve) => {
   p.stdout.on('data', (d) => { out += d; });
   p.on('exit', () => {
     const msgs = out.split('\n').filter(Boolean).map((l) => JSON.parse(l));
-    ok(msgs.find((m) => m.id === 1)?.result?.serverInfo?.name === 'verdictagent', 'stdio initialize');
+    ok(msgs.find((m) => m.id === 1)?.result?.serverInfo?.name === 'quarn', 'stdio initialize');
     ok(msgs.find((m) => m.id === 2)?.result?.structuredContent?.brief?.startsWith('ROBOT'), 'stdio tools/call');
     resolve();
   });
   p.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} })}\n`);
-  p.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'verdict_agent_brief', arguments: { address: '0x000000000000000000000000000000000000a003' } } })}\n`);
+  p.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'quarn_agent_brief', arguments: { address: '0x000000000000000000000000000000000000a003' } } })}\n`);
   setTimeout(() => p.stdin.end(), 1500);
 });
 

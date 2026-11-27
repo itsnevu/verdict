@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DexScreenerSource, RpcSource, BasedBotSource } from '@verdictagent/core';
+import { DexScreenerSource, RpcSource, BasedBotSource } from '@quarn/core';
 import { buildApp } from '../src/http/app.js';
 import { leaderboard } from '../src/agents.js';
 import { loadConfig, parseApiKeys } from '../src/config.js';
@@ -61,10 +61,10 @@ describe('HTTP API', () => {
     const { svc } = makeSvc();
     const app = buildApp(svc);
     const init = await app.inject({ method: 'POST', url: '/mcp', payload: { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } } });
-    expect(init.json().result.serverInfo.name).toBe('verdictagent');
+    expect(init.json().result.serverInfo.name).toBe('quarn');
     const note = await app.inject({ method: 'POST', url: '/mcp', payload: { jsonrpc: '2.0', method: 'notifications/initialized' } });
     expect(note.statusCode).toBe(202);
-    const call = await app.inject({ method: 'POST', url: '/mcp', headers: { 'x-agent-id': 'mcp-http' }, payload: { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'verdict_scan_token', arguments: { address: T.nifty } } } });
+    const call = await app.inject({ method: 'POST', url: '/mcp', headers: { 'x-agent-id': 'mcp-http' }, payload: { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'quarn_scan_token', arguments: { address: T.nifty } } } });
     expect(call.json().result.structuredContent.data.flags).toContain('THIN');
     expect((await app.inject({ method: 'GET', url: '/mcp' })).statusCode).toBe(405);
     expect((await app.inject({ method: 'POST', url: '/mcp', headers: { 'content-type': 'application/json' }, payload: '{bad' })).statusCode).toBe(400);
@@ -96,8 +96,8 @@ describe('agents leaderboard', () => {
     expect((await app.inject({ url: '/v1/agents' })).json().data.active).toBe(false);
     // good agent scans the healthy token, bad agent scans the dying one
     for (let i = 0; i < 110; i++) {
-      await store.recordCall({ agentId: 'good', quotaKey: 'key:good', authenticated: true, tool: 'verdict_scan_token', address: T.rushr, ts: svc.nowIso(), costUnits: 1, durationMs: 1, ok: true });
-      await store.recordCall({ agentId: 'bad', quotaKey: 'key:bad', authenticated: true, tool: 'verdict_scan_token', address: T.nifty, ts: svc.nowIso(), costUnits: 1, durationMs: 1, ok: true });
+      await store.recordCall({ agentId: 'good', quotaKey: 'key:good', authenticated: true, tool: 'quarn_scan_token', address: T.rushr, ts: svc.nowIso(), costUnits: 1, durationMs: 1, ok: true });
+      await store.recordCall({ agentId: 'bad', quotaKey: 'key:bad', authenticated: true, tool: 'quarn_scan_token', address: T.nifty, ts: svc.nowIso(), costUnits: 1, durationMs: 1, ok: true });
     }
     advance(7 * 3_600_000);
     await svc.scan(T.rushr);
@@ -116,7 +116,7 @@ describe('agents leaderboard', () => {
 describe('worker and alerts', () => {
   const row = (o: Partial<ScoreRow> & { dev?: number }): ScoreRow => ({
     address: T.rushr, symbol: 'X', ts: '2026-11-16T12:00:00.000Z', score: 80, label: 'HEALTHY', confidence: 1, flags: [], engineVersion: '1.0.0', brief: '', liqUsd: 1000,
-    verdict: { breakdown: [{ signal: 'dev_share', raw: o.dev ?? 0.02 }] } as never, ...o,
+    rating: { breakdown: [{ signal: 'dev_share', raw: o.dev ?? 0.02 }] } as never, ...o,
   });
 
   it('fires each documented rule', () => {
@@ -135,8 +135,8 @@ describe('worker and alerts', () => {
     const { svc, store, advance } = makeSvc();
     const key = await withKey(svc);
     const { runTool } = await import('../src/mcp/tools.js');
-    await runTool(svc, 'verdict_watch_token', { address: T.zolva, webhookUrl: 'https://hook.example/x', idempotencyKey: 'worker-watch-1' }, { agentId: 'w', apiKey: key });
-    // force the "previous" verdict to lack PUMP_EXHAUSTED so the rule fires
+    await runTool(svc, 'quarn_watch_token', { address: T.zolva, webhookUrl: 'https://hook.example/x', idempotencyKey: 'worker-watch-1' }, { agentId: 'w', apiKey: key });
+    // force the "previous" rating to lack PUMP_EXHAUSTED so the rule fires
     for (const s of store.scores) s.flags = [];
     const delivered: unknown[] = [];
     advance(2 * 60_000 + 1);
@@ -183,7 +183,7 @@ describe('config and sources', () => {
     expect(buildSources(cfg).map((s) => s.name)).toEqual(['mock']);
     const { svc } = makeSvc({ sources: [fixtureSource(() => '2026-11-16T12:00:00.000Z')] });
     const r = await svc.scan(T.degraded);
-    expect(r.verdict.score).not.toBeNull();
+    expect(r.rating.score).not.toBeNull();
     expect(r.sources.some((s) => !s.complete)).toBe(true);
   });
 });

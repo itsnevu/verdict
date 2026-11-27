@@ -1,5 +1,5 @@
-import type { EarlyBuy, Label } from '@verdictagent/core';
-import type { AgentCall, AlertRow, Endpoint, ScoreRow, Store, Watch } from './types.js';
+import type { EarlyBuy, Label } from '@quarn/core';
+import type { AgentCall, AlertRow, Endpoint, Invite, ScoreRow, Session, Store, User, UserKey, Watch } from './types.js';
 
 /** In-process store. Same semantics as PgStore; used by tests, stdio mode and local dev. */
 export class MemoryStore implements Store {
@@ -15,8 +15,8 @@ export class MemoryStore implements Store {
   async saveScan(r: Parameters<Store['saveScan']>[0]) {
     this.snapshots.push({ address: r.inputs.address, ts: r.ts, inputs: r.inputs });
     this.scores.push({
-      address: r.verdict.address, symbol: r.verdict.symbol, ts: r.ts, score: r.verdict.score, label: r.verdict.label,
-      confidence: r.verdict.confidence, flags: r.verdict.flags, engineVersion: r.verdict.engineVersion, verdict: r.verdict, brief: r.brief, liqUsd: r.inputs.market?.liqUsd ?? null,
+      address: r.rating.address, symbol: r.rating.symbol, ts: r.ts, score: r.rating.score, label: r.rating.label,
+      confidence: r.rating.confidence, flags: r.rating.flags, engineVersion: r.rating.engineVersion, rating: r.rating, brief: r.brief, liqUsd: r.inputs.market?.liqUsd ?? null,
     });
   }
   async saveFundingLinks(address: string, buys: EarlyBuy[], ts: string) {
@@ -69,10 +69,44 @@ export class MemoryStore implements Store {
     return this.calls.filter((c) => c.quotaKey === quotaKey && c.ts >= sinceIso && c.ok).reduce((a, c) => a + c.costUnits, 0);
   }
   async totalCalls() { return this.calls.length; }
-  async scanCalls() { return this.calls.filter((c) => c.tool === 'verdict_scan_token' && c.ok && c.address && c.authenticated); }
+  async scanCalls() { return this.calls.filter((c) => c.tool === 'quarn_scan_token' && c.ok && c.address && c.authenticated); }
 
   async scopesFor(k: string) { return this.scopes.get(k) ?? []; }
   async grantScopes(k: string, s: string[]) { this.scopes.set(k, [...new Set([...(this.scopes.get(k) ?? []), ...s])]); }
+  async dropScopes(k: string) { this.scopes.delete(k); }
+
+  invites = new Map<string, Invite>();
+  users = new Map<string, User>();
+  nonces = new Map<string, string>();
+  sessions = new Map<string, Session>();
+  userKeys = new Map<string, UserKey>();
+
+  async createInvite(i: Invite) { this.invites.set(i.codeHash, { ...i }); }
+  async listInvites() { return [...this.invites.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt)); }
+  async revokeInvite(h: string) { const i = this.invites.get(h); if (!i) return false; i.revoked = true; return true; }
+  async redeemInvite(h: string, now: string) {
+    const i = this.invites.get(h);
+    if (!i || i.revoked || i.uses >= i.maxUses || (i.expiresAt && i.expiresAt <= now)) return false;
+    i.uses += 1;
+    return true;
+  }
+  async getUser(a: string) { return this.users.get(a) ?? null; }
+  async createUser(u: User) { if (!this.users.has(u.address)) this.users.set(u.address, { ...u }); }
+  async touchUser(a: string, now: string) { const u = this.users.get(a); if (u) u.lastLoginAt = now; }
+  async putNonce(n: string, exp: string) { this.nonces.set(n, exp); }
+  async takeNonce(n: string, now: string) { const exp = this.nonces.get(n); this.nonces.delete(n); return !!exp && exp > now; }
+  async createSession(s: Session) { this.sessions.set(s.tokenHash, { ...s }); }
+  async getSession(h: string, now: string) { const s = this.sessions.get(h); return s && s.expiresAt > now ? { ...s } : null; }
+  async deleteSession(h: string) { this.sessions.delete(h); }
+  async createUserKey(k: UserKey) { this.userKeys.set(k.id, { ...k }); }
+  async listUserKeys(a: string) { return [...this.userKeys.values()].filter((k) => k.address === a).sort((x, y) => y.createdAt.localeCompare(x.createdAt)); }
+  async revokeUserKey(a: string, id: string, now: string) {
+    const k = this.userKeys.get(id);
+    if (!k || k.address !== a || k.revokedAt) return false;
+    k.revokedAt = now;
+    this.scopes.delete(k.keyHash);
+    return true;
+  }
 
   async ping() { return true; }
   async close() {}

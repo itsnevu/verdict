@@ -1,4 +1,4 @@
-import type { BreakdownRow, Flag, Label, OverrideHit, TokenInputs, Verdict } from '../types.js';
+import type { BreakdownRow, Flag, Label, OverrideHit, TokenInputs, Rating } from '../types.js';
 import { clamp, piecewise, round } from './clamp.js';
 import { SIGNALS, ageHours } from './signals.js';
 
@@ -51,7 +51,7 @@ export function bundleShare(i: TokenInputs): number | null {
 
 const STALE_MS = 120_000;
 
-export function evaluate(i: TokenInputs, engineVersion = ENGINE_VERSION): Verdict {
+export function evaluate(i: TokenInputs, engineVersion = ENGINE_VERSION): Rating {
   const { score: base, rows, raws } = baseScore(i);
   const overrides: OverrideHit[] = [];
   const flags = new Set<Flag>();

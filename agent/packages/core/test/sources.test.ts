@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   BasedBotSource, DexScreenerSource, MockSource, RpcSource, collectInputs, evaluate, parseBasedBot,
   parseDexScreener, probeMcp, sizeVariance, trustScore, withRetry,
-} from '@verdictagent/core';
+} from '@quarn/core';
 
 const TOKEN = '0x000000000000000000000000000000000000a001';
 const PAIR = '0x000000000000000000000000000000000000e194';
@@ -12,8 +12,8 @@ const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { sta
 const dexBody = {
   pairs: [
     { chainId: 'ethereum', baseToken: { address: TOKEN }, liquidity: { usd: 9e9 }, marketCap: 1 },
-    { chainId: 'robinhood', pairAddress: PAIR, baseToken: { address: TOKEN.toUpperCase().replace('0X', '0x'), symbol: 'RUSHR', name: 'Rushr' }, priceUsd: '0.0004', marketCap: 400000, liquidity: { usd: 140000 }, volume: { h6: 400000, h24: 1200000 }, txns: { h24: { buys: 2600, sells: 2400 } }, pairCreatedAt: 1763078400000 },
-    { chainId: 'robinhood', baseToken: { address: TOKEN }, liquidity: { usd: 10 }, marketCap: 400000 },
+    { chainId: 'elysium', pairAddress: PAIR, baseToken: { address: TOKEN.toUpperCase().replace('0X', '0x'), symbol: 'RUSHR', name: 'Rushr' }, priceUsd: '0.0004', marketCap: 400000, liquidity: { usd: 140000 }, volume: { h6: 400000, h24: 1200000 }, txns: { h24: { buys: 2600, sells: 2400 } }, pairCreatedAt: 1763078400000 },
+    { chainId: 'elysium', baseToken: { address: TOKEN }, liquidity: { usd: 10 }, marketCap: 400000 },
   ],
 };
 
@@ -32,14 +32,14 @@ describe('withRetry', () => {
 
 describe('DexScreenerSource', () => {
   it('picks the deepest pair on the configured chain', () => {
-    const m = parseDexScreener(dexBody, TOKEN, 'robinhood')!;
+    const m = parseDexScreener(dexBody, TOKEN, 'elysium')!;
     expect(m.liqUsd).toBe(140000);
     expect(m.pairAddress).toBe(PAIR);
     expect(m.tx24h).toBe(5000);
     expect(m.uniqueWallets24h).toBeNull();
-    expect(parseDexScreener({ pairs: 'nope' }, TOKEN, 'robinhood')).toBeNull();
+    expect(parseDexScreener({ pairs: 'nope' }, TOKEN, 'elysium')).toBeNull();
     const v4 = { pairs: [{ ...dexBody.pairs[1], pairAddress: '0x' + 'ab'.repeat(32) }] };
-    expect(parseDexScreener(v4, TOKEN, 'robinhood')!.pairAddress).toBeNull();
+    expect(parseDexScreener(v4, TOKEN, 'elysium')!.pairAddress).toBeNull();
     expect(parseDexScreener(dexBody, TOKEN, 'solana')).toBeNull();
     expect(parseDexScreener(dexBody, TOKEN, 'base')).toBeNull();
   });
@@ -119,7 +119,7 @@ describe('RpcSource', () => {
 describe('collectInputs', () => {
   const mock = new MockSource('mock', {}, () => '2026-11-16T12:00:00.000Z');
   mock.set(TOKEN, {
-    market: parseDexScreener(dexBody, TOKEN, 'robinhood'),
+    market: parseDexScreener(dexBody, TOKEN, 'elysium'),
     holders: { top10Share: 0.2, devShare: 0.02, holderCount: 100, holderCount24hAgo: 90 },
     earlyBuyers: { buys: Array.from({ length: 12 }, (_, k) => ({ wallet: `0xb${k}`, amountUsd: 100 + k * 13, fundingSource: null })) },
     contract: { honeypot: false, sellFails: false, lpLocked: true },
@@ -135,7 +135,7 @@ describe('collectInputs', () => {
     expect(i.sources.find((s) => s.name === 'basedbot')?.complete).toBe(false);
   });
 
-  it('still produces a verdict, degraded, with one adapter switched off', async () => {
+  it('still produces a rating, degraded, with one adapter switched off', async () => {
     const dex = new DexScreenerSource({ ...fast, fetch: async () => json(dexBody) });
     const i = await collectInputs(TOKEN, [dex, new RpcSource(), new BasedBotSource()]);
     const v = evaluate(i);
@@ -182,7 +182,7 @@ describe('registry trust', () => {
 
 describe('shortError', () => {
   it('keeps upstream errors to one readable line', async () => {
-    const { shortError } = await import('@verdictagent/core');
+    const { shortError } = await import('@quarn/core');
     const viem = 'Invalid parameters were provided to the RPC method.\nDouble check you have provided the correct parameters.\n\nStatus: 403\nURL: https://x\nRequest body: {"method":"eth_getLogs"}\n\nDetails: Archive requests require a personal token.\nVersion: viem@2';
     expect(shortError(viem)).toBe('Invalid parameters were provided to the RPC method. (Archive requests require a personal token.)');
     expect(shortError('x'.repeat(500))).toHaveLength(200);

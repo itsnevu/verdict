@@ -12,7 +12,7 @@ const Env = z.object({
   ARCHIVE_RPC_URL: z.string().optional(),
   RPC_LOG_RANGE: z.coerce.number().int().positive().default(400000),
   DEX_BASE_URL: z.string().default('https://api.dexscreener.com'),
-  DEX_CHAIN_ID: z.string().default('robinhood'),
+  DEX_CHAIN_ID: z.string().default('elysium'),
   BASEDBOT_BASE_URL: z.string().optional(),
   BASEDBOT_LAUNCH_PATH: z.string().optional(),
   BASEDBOT_SCHEMA_VERIFIED: z.enum(['0', '1']).default('0'),
@@ -24,6 +24,10 @@ const Env = z.object({
   API_KEYS: z.string().default(''),
   QUOTA_UNITS_PER_DAY: z.coerce.number().positive().default(500),
   SCAN_CACHE_SECONDS: z.coerce.number().int().positive().default(45),
+  /** dashboard sign-in: the domain the Sign-In with Ethereum message must name, session length, keys per account */
+  APP_DOMAIN: z.string().default('app.quarn.xyz'),
+  SESSION_TTL_HOURS: z.coerce.number().int().positive().default(168),
+  MAX_KEYS_PER_USER: z.coerce.number().int().positive().default(10),
   LEADERBOARD_MIN_CALLS: z.coerce.number().int().positive().default(200),
   WORKER_INTERVAL_SECONDS: z.coerce.number().int().positive().default(60),
   SNAPSHOT_RETENTION_DAYS: z.coerce.number().int().min(30).default(30),
@@ -33,10 +37,10 @@ const Env = z.object({
   /** local dev only: allow http:// webhooks and probe targets */
   ALLOW_INSECURE_URLS: z.enum(['0', '1']).default('0'),
   NODE_ENV: z.string().default('development'),
-  /** VerdictOracle deployment; empty = onchain features off */
+  /** QuarnOracle deployment; empty = onchain features off */
   ORACLE_ADDRESS: z.string().regex(/^0x[0-9a-fA-F]{40}$/).optional().or(z.literal('').transform(() => undefined)),
   ORACLE_RPC_URL: z.string().optional(),
-  ORACLE_CHAIN_ID: z.coerce.number().int().positive().default(4663),
+  ORACLE_CHAIN_ID: z.coerce.number().int().positive().default(99901),
   /** hot key allowed only to call attest(); never the owner key. Empty = read-only */
   ATTESTER_PRIVATE_KEY: z.string().regex(/^0x[0-9a-fA-F]{64}$/).optional().or(z.literal('').transform(() => undefined)),
 });

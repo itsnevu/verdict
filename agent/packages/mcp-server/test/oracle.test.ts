@@ -2,17 +2,17 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
-  FLAG_BITS, LABEL_INDEX, bytes32Text, canonicalJson, evaluate, flagsToMask, inputsHash, maskToFlags, toOracleVerdict, type OracleVerdict, type TokenInputs,
-} from '@verdictagent/core';
+  FLAG_BITS, LABEL_INDEX, bytes32Text, canonicalJson, evaluate, flagsToMask, inputsHash, maskToFlags, toOracleRating, type OracleRating, type TokenInputs,
+} from '@quarn/core';
 import { buildApp } from '../src/http/app.js';
 import { runTool } from '../src/mcp/tools.js';
-import type { OnchainVerdict } from '../src/oracle.js';
+import type { OnchainRating } from '../src/oracle.js';
 import type { Oracle } from '../src/service.js';
 import { T, makeSvc, withKey } from './helpers.js';
 
 const fx = (n: string): TokenInputs => JSON.parse(readFileSync(fileURLToPath(new URL(`../../../test/fixtures/${n}.json`, import.meta.url)), 'utf8'));
 
-describe('onchain encoding (must match VerdictOracle.sol)', () => {
+describe('onchain encoding (must match QuarnOracle.sol)', () => {
   it('canonical JSON ignores key order, so the inputs hash is stable', () => {
     expect(canonicalJson({ b: 1, a: { d: [3, { y: 1, x: 2 }], c: null } })).toBe('{"a":{"c":null,"d":[3,{"x":2,"y":1}]},"b":1}');
     const i = fx('zolva');
@@ -31,10 +31,10 @@ describe('onchain encoding (must match VerdictOracle.sol)', () => {
     expect(maskToFlags(flagsToMask(['THIN', 'BUNDLED', 'FRESH']))).toEqual(['THIN', 'BUNDLED', 'FRESH']);
     expect(() => bytes32Text('x'.repeat(32))).toThrow();
   });
-  it('maps an engine verdict to the contract struct', () => {
+  it('maps an engine rating to the contract struct', () => {
     const i = fx('zolva');
     const v = evaluate(i);
-    const o = toOracleVerdict(v, i, 123n)!;
+    const o = toOracleRating(v, i, 123n)!;
     expect(o.score).toBe(v.score);
     expect(o.label).toBe(LABEL_INDEX[v.label!]);
     expect(o.confidenceBps).toBe(10_000);
@@ -43,26 +43,26 @@ describe('onchain encoding (must match VerdictOracle.sol)', () => {
     expect(o.inputsHash).toBe(inputsHash(i));
     const none = fx('degraded');
     none.market = null;
-    expect(toOracleVerdict(evaluate(none), none, 1n)).toBeNull();
+    expect(toOracleRating(evaluate(none), none, 1n)).toBeNull();
   });
 });
 
 /** In-memory stand-in for the deployed contract, with the same forward-only rule. */
 class FakeOracle implements Oracle {
   address = '0x00000000000000000000000000000000000oracle'.replace('oracle', '0bacle') as `0x${string}`;
-  chainId = 4663;
+  chainId = 99901;
   writable = true;
-  sent: { token: string; v: OracleVerdict }[] = [];
-  private store = new Map<string, OracleVerdict>();
+  sent: { token: string; v: OracleRating }[] = [];
+  private store = new Map<string, OracleRating>();
   async blockNumber() { return 115_000_000n; }
   async status() { return { paused: false, canAttest: true }; }
-  txUrl(h: string) { return `https://robinhoodchain.blockscout.com/tx/${h}`; }
-  async read(token: `0x${string}`): Promise<OnchainVerdict> {
+  txUrl(h: string) { return `https://elysium.kinetiq.xyz/explorer/tx/${h}`; }
+  async read(token: `0x${string}`): Promise<OnchainRating> {
     const v = this.store.get(token);
     if (!v) return { attested: false };
     return { attested: true, score: v.score, inputsHash: v.inputsHash, evaluatedAt: new Date(Number(v.evaluatedAt) * 1000).toISOString() };
   }
-  async attest(token: `0x${string}`, v: OracleVerdict) {
+  async attest(token: `0x${string}`, v: OracleRating) {
     const prev = this.store.get(token);
     if (prev && v.evaluatedAt <= prev.evaluatedAt) throw new Error('NotNewer');
     this.store.set(token, v);
@@ -77,17 +77,17 @@ const withOracle = (o: FakeOracle | null) => {
   return ctx;
 };
 
-describe('verdict_attest_token', () => {
+describe('quarn_attest_token', () => {
   it('reports ORACLE_NOT_CONFIGURED without an attester', async () => {
     const { svc } = withOracle(null);
     const key = await withKey(svc, ['attest']);
-    const r = await runTool(svc, 'verdict_attest_token', { address: T.zolva, idempotencyKey: 'attest-0001' }, { agentId: 'a', apiKey: key });
+    const r = await runTool(svc, 'quarn_attest_token', { address: T.zolva, idempotencyKey: 'attest-0001' }, { agentId: 'a', apiKey: key });
     expect(r.ok ? null : r.envelope.error.code).toBe('ORACLE_NOT_CONFIGURED');
   });
   it('needs the attest scope', async () => {
     const { svc } = withOracle(new FakeOracle());
     const key = await withKey(svc, ['watch']);
-    const r = await runTool(svc, 'verdict_attest_token', { address: T.zolva, idempotencyKey: 'attest-0002' }, { agentId: 'a', apiKey: key });
+    const r = await runTool(svc, 'quarn_attest_token', { address: T.zolva, idempotencyKey: 'attest-0002' }, { agentId: 'a', apiKey: key });
     expect(r.ok ? null : r.envelope.error.code).toBe('SCOPE_REQUIRED');
   });
   it('writes once, then reuses the onchain record for identical inputs, and replays by idempotency key', async () => {
@@ -95,7 +95,7 @@ describe('verdict_attest_token', () => {
     const { svc } = withOracle(o);
     const key = await withKey(svc, ['attest']);
     const k = { agentId: 'a', apiKey: key };
-    const first = await runTool(svc, 'verdict_attest_token', { address: T.zolva, idempotencyKey: 'attest-0003' }, k);
+    const first = await runTool(svc, 'quarn_attest_token', { address: T.zolva, idempotencyKey: 'attest-0003' }, k);
     expect(first.ok).toBe(true);
     const d1 = (first as { envelope: { data: Record<string, unknown> } }).envelope.data;
     expect(d1.alreadyOnchain).toBe(false);
@@ -103,32 +103,32 @@ describe('verdict_attest_token', () => {
     expect(o.sent).toHaveLength(1);
     expect(o.sent[0]!.v.inputsHash).toBe(inputsHash((await svc.scan(T.zolva)).inputs));
 
-    const replay = await runTool(svc, 'verdict_attest_token', { address: T.zolva, idempotencyKey: 'attest-0003' }, k);
+    const replay = await runTool(svc, 'quarn_attest_token', { address: T.zolva, idempotencyKey: 'attest-0003' }, k);
     expect((replay as { envelope: { data: { replayed: boolean } } }).envelope.data.replayed).toBe(true);
 
-    const same = await runTool(svc, 'verdict_attest_token', { address: T.zolva, idempotencyKey: 'attest-0004' }, k);
+    const same = await runTool(svc, 'quarn_attest_token', { address: T.zolva, idempotencyKey: 'attest-0004' }, k);
     expect((same as { envelope: { data: { alreadyOnchain: boolean } } }).envelope.data.alreadyOnchain).toBe(true);
     expect(o.sent).toHaveLength(1);
   });
   it('scan shows the onchain record and suggests attesting when it is stale', async () => {
     const o = new FakeOracle();
     const { svc } = withOracle(o);
-    const before = await runTool(svc, 'verdict_scan_token', { address: T.rushr }, { agentId: 'a', apiKey: null });
+    const before = await runTool(svc, 'quarn_scan_token', { address: T.rushr }, { agentId: 'a', apiKey: null });
     const env = (before as { envelope: { data: { onchain: { attested: boolean; matchesCurrent: boolean } }; nextActions: { tool: string }[] } }).envelope;
-    expect(env.data.onchain).toMatchObject({ attested: false, matchesCurrent: false, chainId: 4663 });
-    expect(env.nextActions.map((n) => n.tool)).toContain('verdict_attest_token');
+    expect(env.data.onchain).toMatchObject({ attested: false, matchesCurrent: false, chainId: 99901 });
+    expect(env.nextActions.map((n) => n.tool)).toContain('quarn_attest_token');
     const key = await withKey(svc, ['attest']);
-    await runTool(svc, 'verdict_attest_token', { address: T.rushr, idempotencyKey: 'attest-0005' }, { agentId: 'a', apiKey: key });
-    const after = await runTool(svc, 'verdict_scan_token', { address: T.rushr }, { agentId: 'a', apiKey: null });
+    await runTool(svc, 'quarn_attest_token', { address: T.rushr, idempotencyKey: 'attest-0005' }, { agentId: 'a', apiKey: key });
+    const after = await runTool(svc, 'quarn_scan_token', { address: T.rushr }, { agentId: 'a', apiKey: null });
     const env2 = (after as { envelope: { data: { onchain: { matchesCurrent: boolean } }; nextActions: { tool: string }[] } }).envelope;
     expect(env2.data.onchain.matchesCurrent).toBe(true);
-    expect(env2.nextActions.map((n) => n.tool)).not.toContain('verdict_attest_token');
+    expect(env2.nextActions.map((n) => n.tool)).not.toContain('quarn_attest_token');
   });
   it('a broken oracle never breaks a scan', async () => {
     const o = new FakeOracle();
     o.read = async () => { throw new Error('rpc down\nlong body'); };
     const { svc } = withOracle(o);
-    const r = await runTool(svc, 'verdict_scan_token', { address: T.rushr }, { agentId: 'a', apiKey: null });
+    const r = await runTool(svc, 'quarn_scan_token', { address: T.rushr }, { agentId: 'a', apiKey: null });
     expect(r.ok).toBe(true);
     expect((r as { envelope: { data: { onchain: { error: string } } } }).envelope.data.onchain.error).toBe('oracle read failed');
   });
@@ -140,6 +140,6 @@ describe('verdict_attest_token', () => {
     expect(r.statusCode).toBe(200);
     expect(r.json().data.txHash).toMatch(/^0x/);
     const h = (await app.inject({ url: '/v1/health' })).json().data;
-    expect(h.oracle).toMatchObject({ chainId: 4663, writable: true, paused: false, canAttest: true });
+    expect(h.oracle).toMatchObject({ chainId: 99901, writable: true, paused: false, canAttest: true });
   });
 });

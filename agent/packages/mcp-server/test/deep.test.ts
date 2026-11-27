@@ -16,7 +16,7 @@ const TORNADO = '0x12d66f87a04a9e220743712ce6d9bb1b5616b8fc';
 const created = [0, 1, 2].map((n) => getContractAddress({ from: DEV, nonce: BigInt(n) }).toLowerCase());
 
 const pair = (o: Partial<DexPair> = {}): DexPair => ({
-  chainId: 'robinhood', dexId: 'uniswap', pairAddress: PAIR, baseToken: { address: TOKEN, symbol: 'RUSHR' }, quoteToken: { address: '0xq', symbol: 'WETH' },
+  chainId: 'elysium', dexId: 'uniswap', pairAddress: PAIR, baseToken: { address: TOKEN, symbol: 'RUSHR' }, quoteToken: { address: '0xq', symbol: 'WETH' },
   priceUsd: '2', liquidity: { usd: 10_000 }, volume: { h24: 400_000 }, txns: { h24: { buys: 1500, sells: 1490 } }, priceChange: { h24: 0.5 }, ...o,
 });
 const dex = async () => [pair()];
@@ -62,19 +62,19 @@ const k = { agentId: 't', apiKey: null, ip: '9.9.9.9' };
 
 describe('judge: wash trading and LP', () => {
   it('flags fake volume and circular transfers', async () => {
-    const r = await washCheck(client(), TOKEN, 'robinhood', { range: 100n, dex });
+    const r = await washCheck(client(), TOKEN, 'elysium', { range: 100n, dex });
     expect(r.washTrading).toBe('likely');
     expect(r.signals.join(' ')).toMatch(/40× liquidity/);
     expect(r.signals.join(' ')).toMatch(/bounce between the same wallets/);
-    const clean = await washCheck(client(), TOKEN, 'robinhood', { range: 100n, dex: async () => [pair({ volume: { h24: 5000 }, txns: { h24: { buys: 100, sells: 40 } }, priceChange: { h24: 12 } })] });
+    const clean = await washCheck(client(), TOKEN, 'elysium', { range: 100n, dex: async () => [pair({ volume: { h24: 5000 }, txns: { h24: { buys: 100, sells: 40 } }, priceChange: { h24: 12 } })] });
     expect(clean.score).toBeLessThan(r.score);
   });
   it('LP held by a plain wallet can be pulled; v4 positions cannot be locked', async () => {
-    const r = await lpStatus(client(), TOKEN, 'robinhood', { range: 100n, dex });
+    const r = await lpStatus(client(), TOKEN, 'elysium', { range: 100n, dex });
     expect(r).toMatchObject({ status: 'unlocked', risk: 'high' });
-    const v4 = await lpStatus(client(), TOKEN, 'robinhood', { range: 100n, dex: async () => [pair({ pairAddress: `0x${'ab'.repeat(32)}` })] });
+    const v4 = await lpStatus(client(), TOKEN, 'elysium', { range: 100n, dex: async () => [pair({ pairAddress: `0x${'ab'.repeat(32)}` })] });
     expect(v4.status).toBe('position-based');
-    expect((await lpStatus(client(), TOKEN, 'robinhood', { range: 100n, dex: async () => [] })).status).toBe('no market');
+    expect((await lpStatus(client(), TOKEN, 'elysium', { range: 100n, dex: async () => [] })).status).toBe('no market');
   });
 });
 
@@ -99,7 +99,7 @@ describe('inspect: deployer, funding, labels, moves, pnl', () => {
     expect(r.bought).toBe(1);
   });
   it('values flows at current prices', async () => {
-    const r = await walletPnl(client(), W, 'robinhood', { range: 100n, dex });
+    const r = await walletPnl(client(), W, 'elysium', { range: 100n, dex });
     const t = r.tokens.find((x) => x.token === TOKEN)!;
     expect(t).toMatchObject({ boughtQty: 3, soldQty: 1, heldQty: 2, heldUsd: 4, netFlowUsd: -4 });
   });
@@ -107,26 +107,26 @@ describe('inspect: deployer, funding, labels, moves, pnl', () => {
 
 describe('act: swap, bridge, stop-loss', () => {
   it('builds a prefilled Uniswap link', () => {
-    expect(uniswapLink('robinhood', 'NATIVE', TOKEN, '0.5')).toBe(`https://app.uniswap.org/swap?chain=robinhood&inputCurrency=NATIVE&outputCurrency=${TOKEN}&exactAmount=0.5&exactField=input`);
+    expect(uniswapLink('elysium', 'NATIVE', TOKEN, '0.5')).toBe(`https://app.uniswap.org/swap?chain=elysium&inputCurrency=NATIVE&outputCurrency=${TOKEN}&exactAmount=0.5&exactField=input`);
   });
   it('prepare_swap refuses dying tokens and rule breaks, prepares healthy ones', async () => {
     const { svc } = svcWith();
-    const ok = await runTool(svc, 'verdict_prepare_swap', { from: 'NATIVE', to: T.rushr, amount: '0.1' }, k);
+    const ok = await runTool(svc, 'quarn_prepare_swap', { from: 'NATIVE', to: T.rushr, amount: '0.1' }, k);
     expect((ok.envelope as { data: { prepared: boolean; link: string } }).data).toMatchObject({ prepared: true });
-    const dying = await runTool(svc, 'verdict_prepare_swap', { from: 'NATIVE', to: T.robot }, k);
+    const dying = await runTool(svc, 'quarn_prepare_swap', { from: 'NATIVE', to: T.robot }, k);
     expect((dying.envelope as { data: { prepared: boolean; link: null } }).data).toMatchObject({ prepared: false, link: null });
-    const rule = await runTool(svc, 'verdict_prepare_swap', { from: 'NATIVE', to: T.rushr, amountUsd: 500, rules: 'max 100 usd per swap' }, k);
+    const rule = await runTool(svc, 'quarn_prepare_swap', { from: 'NATIVE', to: T.rushr, amountUsd: 500, rules: 'max 100 usd per swap' }, k);
     expect((rule.envelope as { data: { prepared: boolean } }).data.prepared).toBe(false);
   });
   it('bridge check warns when the destination has no market', async () => {
-    const r = await bridgeSides(TOKEN, 'ethereum', 'robinhood', undefined, async () => [pair({ chainId: 'ethereum' })]);
+    const r = await bridgeSides(TOKEN, 'ethereum', 'elysium', undefined, async () => [pair({ chainId: 'ethereum' })]);
     expect(r.from).not.toBeNull();
     expect(r.to).toBeNull();
   });
   it('stop-loss fires once when the score crosses below the threshold', async () => {
     const { svc, store, advance } = makeSvc();
     const key = await withKey(svc, ['watch']);
-    await runTool(svc, 'verdict_watch_token', { address: T.zolva, webhookUrl: 'https://hook.example/sl', stopLossBelow: 60, idempotencyKey: 'stop-loss-01' }, { agentId: 'a', apiKey: key });
+    await runTool(svc, 'quarn_watch_token', { address: T.zolva, webhookUrl: 'https://hook.example/sl', stopLossBelow: 60, idempotencyKey: 'stop-loss-01' }, { agentId: 'a', apiKey: key });
     for (const s of store.scores) s.score = 70;
     advance(3 * 60_000);
     await svc.cache.close();
@@ -145,15 +145,15 @@ describe('every deep tool runs over MCP', () => {
   it('returns envelopes', async () => {
     const { svc } = svcWith();
     const calls: [string, unknown][] = [
-      ['verdict_wash_check', { address: TOKEN }],
-      ['verdict_lp_status', { address: TOKEN }],
-      ['verdict_deployer_history', { address: DEV, judge: false }],
-      ['verdict_trace_funding', { wallet: W }],
-      ['verdict_label_address', { address: W }],
-      ['verdict_wallet_moves', { wallet: W, token: TOKEN }],
-      ['verdict_wallet_pnl', { wallet: W }],
-      ['verdict_prepare_swap', { from: 'NATIVE', to: T.rushr }],
-      ['verdict_bridge_check', { token: TOKEN, fromChain: 'robinhood', toChain: 'robinhood' }],
+      ['quarn_wash_check', { address: TOKEN }],
+      ['quarn_lp_status', { address: TOKEN }],
+      ['quarn_deployer_history', { address: DEV, judge: false }],
+      ['quarn_trace_funding', { wallet: W }],
+      ['quarn_label_address', { address: W }],
+      ['quarn_wallet_moves', { wallet: W, token: TOKEN }],
+      ['quarn_wallet_pnl', { wallet: W }],
+      ['quarn_prepare_swap', { from: 'NATIVE', to: T.rushr }],
+      ['quarn_bridge_check', { token: TOKEN, fromChain: 'elysium', toChain: 'elysium' }],
     ];
     for (const [name, args] of calls) {
       const out = await runTool(svc, name, args, k);

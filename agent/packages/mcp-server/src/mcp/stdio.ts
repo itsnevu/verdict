@@ -1,10 +1,10 @@
 import { createInterface } from 'node:readline';
 import type { Readable, Writable } from 'node:stream';
-import type { VerdictService } from '../service.js';
+import type { QuarnService } from '../service.js';
 import { handleRpcPayload } from './protocol.js';
 
 /** Newline-delimited JSON-RPC over stdio (MCP stdio transport). Logs never go to stdout. */
-export function serveStdio(svc: VerdictService, o: { input: Readable; output: Writable; agentId?: string; apiKey?: string | null }) {
+export function serveStdio(svc: QuarnService, o: { input: Readable; output: Writable; agentId?: string; apiKey?: string | null }) {
   const rl = createInterface({ input: o.input, crlfDelay: Infinity });
   const pending = new Set<Promise<void>>();
   rl.on('line', (line) => {

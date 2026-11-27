@@ -1,8 +1,8 @@
-# verdictagent
+# quarn
 
-**Is this token still alive?** verdictagent gives AI agents a deterministic, explainable on-chain verdict before they act. It does not launch tokens, trade, or hold funds.
+**Is this token still alive?** quarn gives AI agents a deterministic, explainable on-chain rating before they act. It does not launch tokens, trade, or hold funds.
 
-- MCP first (`POST /mcp`, or stdio via `verdict-mcp`), with an HTTP twin for every tool
+- MCP first (`POST /mcp`, or stdio via `quarn-mcp`), with an HTTP twin for every tool
 - Scores come from fixed piecewise-linear rules, never from an LLM: same input, same output
 - Every response: `data`, a one-paragraph `brief`, `_meta` (sources, confidence, cost, degraded) and valid `nextActions`
 
@@ -15,7 +15,7 @@ sources (DexScreener, RPC, BasedBot) ── DataSource interface
  HTTP API    MCP server        SDK      worker
 ```
 
-Packages: `@verdictagent/core` (engine, adapters, envelope), `@verdictagent/mcp-server` (HTTP, MCP, worker, DB), `@verdictagent/sdk` (HTTP client).
+Packages: `@quarn/core` (engine, adapters, envelope), `@quarn/mcp-server` (HTTP, MCP, worker, DB), `@quarn/sdk` (HTTP client).
 
 ## Run it
 
@@ -46,51 +46,51 @@ docker compose down
 Remote (Streamable HTTP, stateless, JSON responses):
 
 ```bash
-claude mcp add --transport http verdictagent https://verdictagent.xyz/mcp
+claude mcp add --transport http quarn https://quarn.xyz/mcp
 ```
 
 Local (stdio):
 
 ```json
-{ "mcpServers": { "verdictagent": { "command": "node", "args": ["packages/mcp-server/bin/verdict-mcp"], "env": { "USE_MOCK_SOURCE": "0", "VERDICT_AGENT_ID": "my-agent" } } } }
+{ "mcpServers": { "quarn": { "command": "node", "args": ["packages/mcp-server/bin/quarn-mcp"], "env": { "USE_MOCK_SOURCE": "0", "QUARN_AGENT_ID": "my-agent" } } } }
 ```
 
 Identify your agent with the `X-Agent-Id` header or `params._meta.agent_id` on `tools/call`. Write tools need `Authorization: Bearer <key>` with the right scope.
 
 | tool | cost | what it is for |
 |---|---|---|
-| `verdict_scan_token {address}` | 1 | full verdict before acting. Not for monitoring |
-| `verdict_agent_brief {address}` | 0.2 | only the paragraph, for context-tight agents |
-| `verdict_list_runners {label?, minScore?, limit?}` | 0.5 | ranked list of judged tokens |
-| `verdict_token_history {address, hours}` | 0.5 | stored timeline, oldest first |
-| `verdict_explain_score {address, signal?}` | 0.5 | per-signal raw, score, weight, contribution, points, overrides |
-| `verdict_compare_tokens {addresses[2..5]}` | 1 each | rank candidates |
-| `verdict_budget {}` | 0 | remaining daily units |
-| `verdict_watch_token {address, webhookUrl?, ttlHours?, idempotencyKey}` | 1 | scope `watch`; alerts instead of polling |
-| `verdict_register_mcp {url, declaredTools[], contractTargets[], idempotencyKey}` | 1 | scope `registry`; probe + trust score |
-| `verdict_registry_search {query?, minTrust?, limit?}` | 0.2 | find third-party MCP servers by trust |
-| `verdict_registry_check {idOrUrl}` | 1 | re-probe one endpoint |
-| `verdict_attest_token {address, idempotencyKey}` | 2 | scope `attest`; write the verdict to VerdictOracle on Robinhood Chain |
-| `verdict_read_contract {address, chain?}` | 0.5 | owner, renounced, pause, proxy, risky functions (mint, blacklist, fees), clones |
-| `verdict_decode_tx {hash, chain?}` | 0.5 | explain any tx on robinhood, ethereum, base, arbitrum, optimism, bsc, polygon |
-| `verdict_wallet_holdings {wallet, chain?}` | 1 | tokens held (recent window) with balances |
-| `verdict_wallet_score {wallet}` | 3 | judge every held token + risky approvals |
-| `verdict_wallet_approvals {wallet, chain?}` | 1 | live approvals rated high / medium / low |
-| `verdict_prepare_revoke {wallet, all? \| pairs?}` | 1 | unsigned approve(spender, 0) txs, simulated; `all: true` is the kill switch |
-| `verdict_simulate_tx {from, to, data?, value?}` | 0.5 | eth_call + gas, revert reason |
-| `verdict_lint_solidity {source}` | 0.2 | fund-losing patterns before deploy (not an audit) |
-| `verdict_check_policy {rules, action}` | 0.5 | check an action against VERDICT.md |
-| `verdict_track_record {horizonDays?}` | 0 | how often past verdicts held |
-| `verdict_wash_check {address}` | 1 | fake volume: turnover vs liquidity, balanced buys/sells, flat price, bot-sized trades, circular transfers |
-| `verdict_lp_status {address}` | 1 | can liquidity be pulled: LP burned / in contracts / in wallets; v3/v4 positions explained |
-| `verdict_deployer_history {address}` | 1 | launcher found from the first mint, every contract it deployed, serial-rugger flag |
-| `verdict_trace_funding {wallet}` | 1 | first funders, labelled (CEX, mixer, mint) |
-| `verdict_label_address {address}` | 0.2 | known labels + traits: pool, Safe multisig, token, wallet activity |
-| `verdict_wallet_moves {wallet, token?}` | 1 | whale/dev tracking: recent buys and sells against the pools |
-| `verdict_wallet_pnl {wallet}` | 2 | flows at current prices, holdings in USD, bot / trader profile |
-| `verdict_prepare_swap {from, to, amount?, rules?}` | 1 | verdict + VERDICT.md check, then a prefilled Uniswap link you sign |
-| `verdict_bridge_check {token, fromChain, toChain}` | 1 | market on both sides before bridging + official bridge |
-| `verdict_watch_token {…, stopLossBelow}` | 1 | stop-loss alert with a prepared exit link |
+| `quarn_scan_token {address}` | 1 | full rating before acting. Not for monitoring |
+| `quarn_agent_brief {address}` | 0.2 | only the paragraph, for context-tight agents |
+| `quarn_list_runners {label?, minScore?, limit?}` | 0.5 | ranked list of judged tokens |
+| `quarn_token_history {address, hours}` | 0.5 | stored timeline, oldest first |
+| `quarn_explain_score {address, signal?}` | 0.5 | per-signal raw, score, weight, contribution, points, overrides |
+| `quarn_compare_tokens {addresses[2..5]}` | 1 each | rank candidates |
+| `quarn_budget {}` | 0 | remaining daily units |
+| `quarn_watch_token {address, webhookUrl?, ttlHours?, idempotencyKey}` | 1 | scope `watch`; alerts instead of polling |
+| `quarn_register_mcp {url, declaredTools[], contractTargets[], idempotencyKey}` | 1 | scope `registry`; probe + trust score |
+| `quarn_registry_search {query?, minTrust?, limit?}` | 0.2 | find third-party MCP servers by trust |
+| `quarn_registry_check {idOrUrl}` | 1 | re-probe one endpoint |
+| `quarn_attest_token {address, idempotencyKey}` | 2 | scope `attest`; write the rating to QuarnOracle on Elysium |
+| `quarn_read_contract {address, chain?}` | 0.5 | owner, renounced, pause, proxy, risky functions (mint, blacklist, fees), clones |
+| `quarn_decode_tx {hash, chain?}` | 0.5 | explain any tx on elysium, ethereum, base, arbitrum, optimism, bsc, polygon |
+| `quarn_wallet_holdings {wallet, chain?}` | 1 | tokens held (recent window) with balances |
+| `quarn_wallet_score {wallet}` | 3 | judge every held token + risky approvals |
+| `quarn_wallet_approvals {wallet, chain?}` | 1 | live approvals rated high / medium / low |
+| `quarn_prepare_revoke {wallet, all? \| pairs?}` | 1 | unsigned approve(spender, 0) txs, simulated; `all: true` is the kill switch |
+| `quarn_simulate_tx {from, to, data?, value?}` | 0.5 | eth_call + gas, revert reason |
+| `quarn_lint_solidity {source}` | 0.2 | fund-losing patterns before deploy (not an audit) |
+| `quarn_check_policy {rules, action}` | 0.5 | check an action against QUARN.md |
+| `quarn_track_record {horizonDays?}` | 0 | how often past ratings held |
+| `quarn_wash_check {address}` | 1 | fake volume: turnover vs liquidity, balanced buys/sells, flat price, bot-sized trades, circular transfers |
+| `quarn_lp_status {address}` | 1 | can liquidity be pulled: LP burned / in contracts / in wallets; v3/v4 positions explained |
+| `quarn_deployer_history {address}` | 1 | launcher found from the first mint, every contract it deployed, serial-rugger flag |
+| `quarn_trace_funding {wallet}` | 1 | first funders, labelled (CEX, mixer, mint) |
+| `quarn_label_address {address}` | 0.2 | known labels + traits: pool, Safe multisig, token, wallet activity |
+| `quarn_wallet_moves {wallet, token?}` | 1 | whale/dev tracking: recent buys and sells against the pools |
+| `quarn_wallet_pnl {wallet}` | 2 | flows at current prices, holdings in USD, bot / trader profile |
+| `quarn_prepare_swap {from, to, amount?, rules?}` | 1 | rating + QUARN.md check, then a prefilled Uniswap link you sign |
+| `quarn_bridge_check {token, fromChain, toChain}` | 1 | market on both sides before bridging + official bridge |
+| `quarn_watch_token {…, stopLossBelow}` | 1 | stop-loss alert with a prepared exit link |
 
 ## Use it over HTTP
 
@@ -119,25 +119,25 @@ Every response carries `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimi
   "data": { "score": 48, "label": "DECAYING", "confidence": 1, "flags": ["PUMP_EXHAUSTED", "MC_COLLAPSED"], "breakdown": [ … ] },
   "brief": "ZOLVA skor 48 (DECAYING, confidence 1). Volume 6 jam 3.1× market cap tapi laju turun 71% dibanding 24 jam, pola pump yang kehabisan pembeli. Likuiditas 14% MC. 2 flag: PUMP_EXHAUSTED, MC_COLLAPSED.",
   "_meta": { "engineVersion": "1.0.0", "fetchedAt": "…", "sources": [ … ], "confidence": 1, "costUnits": 1, "degraded": false, "agentId": "my-agent" },
-  "nextActions": [ { "tool": "verdict_explain_score", "reason": "see which signal drove the score", "args": { "address": "0x…" } } ]
+  "nextActions": [ { "tool": "quarn_explain_score", "reason": "see which signal drove the score", "args": { "address": "0x…" } } ]
 }
 ```
 
 Errors keep the same shape with `error: {code, message, retryable, fix}`, e.g. `SCOPE_REQUIRED`, `INVALID_ADDRESS`, `TOKEN_NOT_FOUND`, `BUDGET_EXHAUSTED`, `IDEMPOTENCY_CONFLICT`, `RATE_LIMITED`.
 
-## Onchain: VerdictOracle on Robinhood Chain
+## Onchain: QuarnOracle on Elysium
 
-verdictagent runs on **Robinhood Chain mainnet (chain id 4663)**: market data comes from DexScreener (`robinhood`), holders from the chain's RPC. Verdicts can be written to the `VerdictOracle` contract (`contracts/`), so other agents and smart contracts can read them without trusting this API:
+quarn runs on **Elysium mainnet (chain id 99901)**: market data comes from DexScreener (`elysium`), holders from the chain's RPC. Ratings can be written to the `QuarnOracle` contract (`contracts/`), so other agents and smart contracts can read them without trusting this API:
 
-- `verdict_scan_token` returns an `onchain` field: the recorded verdict and `matchesCurrent` (same `inputsHash` as the scan you just got).
-- `verdict_attest_token` writes the current verdict; identical inputs already onchain send no transaction.
+- `quarn_scan_token` returns an `onchain` field: the recorded rating and `matchesCurrent` (same `inputsHash` as the scan you just got).
+- `quarn_attest_token` writes the current rating; identical inputs already onchain send no transaction.
 - Contracts can gate on `isHealthy(token, minScore, maxAge)`.
 
 The contract holds no funds and is not upgradeable. Deploy runbook and checklist: [contracts/README.md](contracts/README.md).
 
 ## How the score works
 
-Nine signals, each mapped through a piecewise-linear clamp, weighted: `liq_ratio` 0.18, `top10_share` 0.18, `dev_share` 0.14, `vol_mc` 0.14, `vol_trend` 0.12, `unique_ratio` 0.10, `holder_growth_24h` 0.08, `buy_sell_ratio` 0.04, `age_hours` 0.02. Missing signals are reported as `unavailable` and their weight is shared proportionally. Overrides then run in order: honeypot cap 25, dev > 50% cap 35, liquidity < $3000 cap 30, no volume after 24h → DEAD, bundled launch × 0.85, wash trading → confidence −0.2. Labels: ≥75 HEALTHY, 55–74 WATCH, 35–54 DECAYING, 20–34 COLLAPSING, < 20 DEAD. The point tables live in `packages/core/src/score/signals.ts`; `verdict_explain_score` returns them.
+Nine signals, each mapped through a piecewise-linear clamp, weighted: `liq_ratio` 0.18, `top10_share` 0.18, `dev_share` 0.14, `vol_mc` 0.14, `vol_trend` 0.12, `unique_ratio` 0.10, `holder_growth_24h` 0.08, `buy_sell_ratio` 0.04, `age_hours` 0.02. Missing signals are reported as `unavailable` and their weight is shared proportionally. Overrides then run in order: honeypot cap 25, dev > 50% cap 35, liquidity < $3000 cap 30, no volume after 24h → DEAD, bundled launch × 0.85, wash trading → confidence −0.2. Labels: ≥75 HEALTHY, 55–74 WATCH, 35–54 DECAYING, 20–34 COLLAPSING, < 20 DEAD. The point tables live in `packages/core/src/score/signals.ts`; `quarn_explain_score` returns them.
 
 ## Security notes
 
@@ -162,9 +162,9 @@ Switch an adapter off with `DISABLE_SOURCES=dexscreener` (or `rpc`, `basedbot`):
 
 ## Asumsi
 
-- **Chain.** Target produk adalah Robinhood Chain mainnet (chain id 4663, live sejak 2026-07-01); DexScreener `chainId=robinhood`, RPC publik yang melayani `eth_getLogs` (globalstake, thirdweb, pocket, tatum).
+- **Chain.** Target produk adalah Elysium mainnet (chain id 99901, live sejak 2026-07-01); DexScreener `chainId=elysium`, RPC publik yang melayani `eth_getLogs` (globalstake, thirdweb, pocket, tatum).
 - **BasedBot tidak punya skema publik.** Adapter dibangun dari env (`BASEDBOT_BASE_URL` + template path), parser menerima beberapa nama field umum, dan hasilnya selalu `complete:false` sampai `BASEDBOT_SCHEMA_VERIFIED=1`. Tidak ada skema yang dikarang.
-- **Holder dari RPC biasa bersifat perkiraan.** Block Robinhood Chain ~0.1 detik, jadi jendela default 400.000 block ≈ 11 jam riwayat Transfer. Holder yang lama diam tidak terlihat; holder berupa kontrak (pool, PoolManager v4, router) dikecualikan dari top-10. Node JSON-RPC tidak punya method holder, jadi holder direkonstruksi dari log `Transfer` pada `RPC_LOG_RANGE` blok terakhir lalu dicek ulang dengan `balanceOf`. Hasilnya ditandai `approximate` dan confidence −0.3 (bagian 20). `holder_growth_24h` tidak tersedia dari RPC.
+- **Holder dari RPC biasa bersifat perkiraan.** Block Elysium ~0.1 detik, jadi jendela default 400.000 block ≈ 11 jam riwayat Transfer. Holder yang lama diam tidak terlihat; holder berupa kontrak (pool, PoolManager v4, router) dikecualikan dari top-10. Node JSON-RPC tidak punya method holder, jadi holder direkonstruksi dari log `Transfer` pada `RPC_LOG_RANGE` blok terakhir lalu dicek ulang dengan `balanceOf`. Hasilnya ditandai `approximate` dan confidence −0.3 (bagian 20). `holder_growth_24h` tidak tersedia dari RPC.
 - **Unique wallets.** API publik DexScreener tidak menyediakan jumlah wallet unik, jadi `unique_ratio` tidak tersedia kecuali ada sumber lain.
 - **Honeypot dan funding source** butuh simulasi jual dan trace transaksi (indexer / `debug_trace`); RPC biasa tidak bisa, jadi keduanya `complete:false` dan override honeypot/bundle hanya aktif bila sumber lain menyediakannya.
 - **Pool/LP/burn** yang dikecualikan dari `top10_share`: alamat pair dari DexScreener, alamat nol, `0x…dEaD`, dan kontrak token itu sendiri.

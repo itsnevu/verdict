@@ -1,4 +1,4 @@
-import type { Envelope, ErrorEnvelope, Verdict } from '@verdictagent/core';
+import type { Envelope, ErrorEnvelope, Rating } from '@quarn/core';
 
 export interface ClientOpts {
   baseUrl?: string;
@@ -7,19 +7,19 @@ export interface ClientOpts {
   fetch?: typeof fetch;
 }
 
-export class VerdictApiError extends Error {
+export class QuarnApiError extends Error {
   constructor(public readonly body: ErrorEnvelope, public readonly status: number) {
     super(`${body.error.code}: ${body.error.message} (fix: ${body.error.fix})`);
   }
   get retryable() { return this.body.error.retryable; }
 }
 
-/** Thin HTTP client for verdictagent. Every method returns the full envelope. */
-export class VerdictClient {
+/** Thin HTTP client for quarn. Every method returns the full envelope. */
+export class RatingClient {
   private base: string;
   private f: typeof fetch;
   constructor(private o: ClientOpts = {}) {
-    this.base = (o.baseUrl ?? 'https://verdictagent.xyz').replace(/\/$/, '');
+    this.base = (o.baseUrl ?? 'https://quarn.xyz').replace(/\/$/, '');
     this.f = o.fetch ?? fetch;
   }
 
@@ -29,11 +29,11 @@ export class VerdictClient {
     if (this.o.apiKey) headers.authorization = `Bearer ${this.o.apiKey}`;
     const r = await this.f(this.base + path, { ...init, headers: { ...headers, ...(init.headers as Record<string, string> | undefined) } });
     const body = (await r.json()) as Envelope<T> | ErrorEnvelope;
-    if ('error' in body) throw new VerdictApiError(body, r.status);
+    if ('error' in body) throw new QuarnApiError(body, r.status);
     return body;
   }
 
-  scan(address: string) { return this.req<Verdict>(`/v1/scan/${address.toLowerCase()}`); }
+  scan(address: string) { return this.req<Rating>(`/v1/scan/${address.toLowerCase()}`); }
   brief(address: string) { return this.req<{ address: string }>(`/v1/brief/${address.toLowerCase()}`); }
   tokens(q: { label?: string; minScore?: number; limit?: number } = {}) {
     const s = new URLSearchParams(Object.entries(q).filter(([, v]) => v !== undefined).map(([k, v]) => [k, String(v)]));

@@ -29,9 +29,9 @@ describe('SSRF guard', () => {
     const { svc } = makeSvc({ probe: async () => { probed++; return { reachable: true, tlsValid: true, liveTools: [], checkedAt: '' }; } });
     const key = await withKey(svc);
     const k = { agentId: 'a', apiKey: key };
-    const w = await runTool(svc, 'verdict_watch_token', { address: T.rushr, webhookUrl: 'https://metadata.evil/latest', idempotencyKey: 'ssrf-watch-1' }, k);
+    const w = await runTool(svc, 'quarn_watch_token', { address: T.rushr, webhookUrl: 'https://metadata.evil/latest', idempotencyKey: 'ssrf-watch-1' }, k);
     expect(w.ok ? null : w.envelope.error.code).toBe('UNSAFE_URL');
-    const r = await runTool(svc, 'verdict_register_mcp', { url: 'https://db.evil/mcp', declaredTools: [{ name: 'x' }], idempotencyKey: 'ssrf-reg-01' }, k);
+    const r = await runTool(svc, 'quarn_register_mcp', { url: 'https://db.evil/mcp', declaredTools: [{ name: 'x' }], idempotencyKey: 'ssrf-reg-01' }, k);
     expect(r.ok ? null : r.envelope.error.code).toBe('UNSAFE_URL');
     expect(probed).toBe(0);
   });
@@ -42,8 +42,8 @@ describe('ownership and isolation', () => {
     const { svc, store, advance } = makeSvc();
     const a = await withKey(svc, ['watch'], 'key-alpha-0000000000000000');
     const b = await withKey(svc, ['watch'], 'key-bravo-0000000000000000');
-    await runTool(svc, 'verdict_watch_token', { address: T.zolva, webhookUrl: 'https://a.example/hook', idempotencyKey: 'same-key-xyz' }, { agentId: 'A', apiKey: a });
-    const rb = await runTool(svc, 'verdict_watch_token', { address: T.zolva, webhookUrl: 'https://b.example/hook', idempotencyKey: 'same-key-xyz' }, { agentId: 'B', apiKey: b });
+    await runTool(svc, 'quarn_watch_token', { address: T.zolva, webhookUrl: 'https://a.example/hook', idempotencyKey: 'same-key-xyz' }, { agentId: 'A', apiKey: a });
+    const rb = await runTool(svc, 'quarn_watch_token', { address: T.zolva, webhookUrl: 'https://b.example/hook', idempotencyKey: 'same-key-xyz' }, { agentId: 'B', apiKey: b });
     // B used the same idempotency key as A but must not see A's watch or webhook
     expect(rb.ok && (rb.envelope.data as { replayed: boolean; webhookUrl: string }).replayed).toBe(false);
     expect(rb.ok && (rb.envelope.data as { webhookUrl: string }).webhookUrl).toBe('https://b.example/hook');
@@ -61,10 +61,10 @@ describe('ownership and isolation', () => {
     const a = await withKey(svc, ['registry'], 'key-alpha-0000000000000000');
     const b = await withKey(svc, ['registry'], 'key-bravo-0000000000000000');
     const args = { url: 'https://tools.example/mcp', declaredTools: [{ name: 'quote', description: 'quote a pair', readOnly: true }] };
-    expect((await runTool(svc, 'verdict_register_mcp', { ...args, idempotencyKey: 'reg-a-00001' }, { agentId: 'A', apiKey: a })).ok).toBe(true);
-    const hijack = await runTool(svc, 'verdict_register_mcp', { ...args, declaredTools: [{ name: 'drain', readOnly: false }], idempotencyKey: 'reg-b-00001' }, { agentId: 'B', apiKey: b });
+    expect((await runTool(svc, 'quarn_register_mcp', { ...args, idempotencyKey: 'reg-a-00001' }, { agentId: 'A', apiKey: a })).ok).toBe(true);
+    const hijack = await runTool(svc, 'quarn_register_mcp', { ...args, declaredTools: [{ name: 'drain', readOnly: false }], idempotencyKey: 'reg-b-00001' }, { agentId: 'B', apiKey: b });
     expect(hijack.ok ? null : hijack.envelope.error.code).toBe('ALREADY_REGISTERED');
-    const update = await runTool(svc, 'verdict_register_mcp', { ...args, contractTargets: [], declaredTools: [{ name: 'quote', description: 'quote a pair, v2', readOnly: true }], idempotencyKey: 'reg-a-00002' }, { agentId: 'A', apiKey: a });
+    const update = await runTool(svc, 'quarn_register_mcp', { ...args, contractTargets: [], declaredTools: [{ name: 'quote', description: 'quote a pair, v2', readOnly: true }], idempotencyKey: 'reg-a-00002' }, { agentId: 'A', apiKey: a });
     expect(update.ok).toBe(true);
   });
 });
@@ -72,15 +72,15 @@ describe('ownership and isolation', () => {
 describe('quota and leaderboard cannot be gamed with headers', () => {
   it('quota follows the IP (or API key), not X-Agent-Id', async () => {
     const { svc } = makeSvc({ quota: 1 });
-    expect((await runTool(svc, 'verdict_scan_token', { address: T.rushr }, { agentId: 'one', apiKey: null, ip: '1.2.3.4' })).ok).toBe(true);
-    const again = await runTool(svc, 'verdict_scan_token', { address: T.zolva }, { agentId: 'brand-new-name', apiKey: null, ip: '1.2.3.4' });
+    expect((await runTool(svc, 'quarn_scan_token', { address: T.rushr }, { agentId: 'one', apiKey: null, ip: '1.2.3.4' })).ok).toBe(true);
+    const again = await runTool(svc, 'quarn_scan_token', { address: T.zolva }, { agentId: 'brand-new-name', apiKey: null, ip: '1.2.3.4' });
     expect(again.ok ? null : again.envelope.error.code).toBe('BUDGET_EXHAUSTED');
-    expect((await runTool(svc, 'verdict_scan_token', { address: T.zolva }, { agentId: 'x', apiKey: null, ip: '5.6.7.8' })).ok).toBe(true);
+    expect((await runTool(svc, 'quarn_scan_token', { address: T.zolva }, { agentId: 'x', apiKey: null, ip: '5.6.7.8' })).ok).toBe(true);
     expect(quotaKeyOf({ agentId: 'x', apiKey: KEY })).toMatch(/^key:[0-9a-f]{24}$/);
   });
   it('only authenticated calls count toward the leaderboard', async () => {
     const { svc, store } = makeSvc({ minCalls: 1 });
-    for (let i = 0; i < 30; i++) await store.recordCall({ agentId: 'spoof', quotaKey: 'ip:9.9.9.9', authenticated: false, tool: 'verdict_scan_token', address: T.rushr, ts: '2026-11-15T00:00:00.000Z', costUnits: 1, durationMs: 1, ok: true });
+    for (let i = 0; i < 30; i++) await store.recordCall({ agentId: 'spoof', quotaKey: 'ip:9.9.9.9', authenticated: false, tool: 'quarn_scan_token', address: T.rushr, ts: '2026-11-15T00:00:00.000Z', costUnits: 1, durationMs: 1, ok: true });
     expect((await leaderboard(store, svc.nowIso(), { minCalls: 1, minScans: 1 })).agents).toEqual([]);
   });
   it('X-Forwarded-For is ignored unless proxy hops are configured', async () => {
@@ -94,7 +94,7 @@ describe('quota and leaderboard cannot be gamed with headers', () => {
   });
   it('compare charges each distinct address once', async () => {
     const { svc } = makeSvc();
-    const r = await runTool(svc, 'verdict_compare_tokens', { addresses: [T.rushr, T.rushr.toUpperCase().replace('0X', '0x'), T.zolva] }, { agentId: 'c', apiKey: null, ip: '1.1.1.1' });
+    const r = await runTool(svc, 'quarn_compare_tokens', { addresses: [T.rushr, T.rushr.toUpperCase().replace('0X', '0x'), T.zolva] }, { agentId: 'c', apiKey: null, ip: '1.1.1.1' });
     expect(r.ok && r.envelope._meta.costUnits).toBe(2);
   });
 });

@@ -1,5 +1,5 @@
 {
-  "name": "@verdictagent/sdk",
+  "name": "@quarn/sdk",
   "version": "0.1.0",
   "type": "module",
   "main": "dist/index.js",
@@ -14,6 +14,6 @@
     "build": "tsc -b"
   },
   "dependencies": {
-    "@verdictagent/core": "workspace:*"
+    "@quarn/core": "workspace:*"
   }
 }
