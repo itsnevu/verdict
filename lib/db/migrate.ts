@@ -67,4 +67,7 @@ export function migrate() {
   addColumn('swaps', 'chain', "TEXT NOT NULL DEFAULT 'elysium'")
   addColumn('ohlcv', 'chain', "TEXT NOT NULL DEFAULT 'elysium'")
   db.exec('CREATE INDEX IF NOT EXISTS swaps_chain_pool_ts ON swaps (chain, pool, ts)')
+  addColumn('pools', 'dec_base', 'INTEGER')
+  addColumn('pools', 'dec_quote', 'INTEGER')
+  addColumn('pools', 'start_block', 'INTEGER')
 }

@@ -22,8 +22,8 @@ async function tick() {
   g.__tick.running = true
   try {
     const pools = db.prepare(
-      'SELECT chain, pool, kind, manager, pool_id, base_is_token0, last_indexed_block FROM pools WHERE manager IS NOT NULL'
-    ).all() as { chain: string; pool: string; kind: string; manager: string; pool_id: string | null; base_is_token0: number | null; last_indexed_block: number }[]
+      'SELECT chain, pool, kind, manager, pool_id, base_is_token0, last_indexed_block, dec_base, dec_quote FROM pools WHERE manager IS NOT NULL'
+    ).all() as { chain: string; pool: string; kind: string; manager: string; pool_id: string | null; base_is_token0: number | null; last_indexed_block: number; dec_base: number | null; dec_quote: number | null }[]
 
     if (!pools.length) return
     const latest = Number(await rawCall('eth_blockNumber', [], 'bg'))
@@ -82,8 +82,7 @@ async function ensureBlocks(logs: any[]) {
 }
 
 const word = (d: string, i: number) => BigInt('0x' + d.slice(2 + i * 64, 2 + (i + 1) * 64))
-// int128 values are sign-extended to a full 256-bit word in the log data
-const signed = (v: bigint) => (v >= 1n << 255n ? v - (1n << 256n) : v)
+const signed256 = (v: bigint) => (v >= 1n << 255n ? v - (1n << 256n) : v)
 
 function priceFromSqrt(sqrt: bigint, baseIsToken0: boolean) {
   const Q96 = 1n << 96n
@@ -92,7 +91,7 @@ function priceFromSqrt(sqrt: bigint, baseIsToken0: boolean) {
   return baseIsToken0 ? raw : 1 / raw
 }
 
-function insertLogs(p: { chain: string; pool: string; kind: string; base_is_token0: number | null }, logs: any[]) {
+function insertLogs(p: { chain: string; pool: string; kind: string; base_is_token0: number | null; dec_base: number | null; dec_quote: number | null }, logs: any[]) {
   if (!logs.length) return
   const stmt = db.prepare(`INSERT OR IGNORE INTO swaps
     (chain, tx_hash, log_index, block, ts, pool, sender, side, amount0, amount1, price_quote)
@@ -105,10 +104,11 @@ function insertLogs(p: { chain: string; pool: string; kind: string; base_is_toke
       let a0: bigint, a1: bigint, price: number | null = null
 
       if (p.kind === 'v4') {
-        a0 = signed(word(d, 0))
-        a1 = signed(word(d, 1))
+        a0 = signed256(word(d, 0))
+        a1 = signed256(word(d, 1))
         const sqrt = word(d, 2)
         if (sqrt > 0n) price = priceFromSqrt(sqrt, p.base_is_token0 === 1)
+        if (price !== null) price = price * 10 ** ((p.dec_base ?? 18) - (p.dec_quote ?? 18))
       } else {
         const i0 = word(d, 0), i1 = word(d, 1), o0 = word(d, 2), o1 = word(d, 3)
         a0 = i0 > 0n ? i0 : -o0
