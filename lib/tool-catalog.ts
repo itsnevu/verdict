@@ -200,5 +200,29 @@ export const toolCatalog: Tool[] = [
     group: "Account",
     cost: "free",
     text: "Return your remaining cost units for today (UTC) and when the quota resets. Call before a batch of scans."
+  },
+  {
+    name: "quarn_preflight",
+    group: "Judge",
+    cost: "3 units",
+    text: "One call before buying a token on Elysium: rating, contract risks, observed buy/sell tax, whether liquidity can be pulled, bundled launch wallets and (optionally) your QUARN.md rules, merged into GO, CAUTION or NO with the reasons. NO means do not buy."
+  },
+  {
+    name: "quarn_whats_changed",
+    group: "Judge",
+    cost: "0.5 units",
+    text: "What changed on a token since a time (default 24 h ago): score and label move, flags added or cleared, liquidity change and every signal whose value moved. Use for portfolio check-ins instead of re-reading full scans."
+  },
+  {
+    name: "quarn_bundle_check",
+    group: "Inspect",
+    cost: "1 unit",
+    text: "Was the launch bundled? Wallets that bought in the same block or transaction in the first ~60 s, and wallets first funded by the same address, with how much supply they still hold (clean, light, moderate, heavy)."
+  },
+  {
+    name: "quarn_exit_plan",
+    group: "Act",
+    cost: "1 unit",
+    text: "How to sell without wrecking the price: estimated price impact, what arrives after the observed sell tax, the largest sell under your max impact and how many chunks to split into, with a prefilled Uniswap link you sign. Constant-product estimate; concentrated pools can be worse."
   }
 ];

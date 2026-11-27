@@ -33,6 +33,10 @@ export const TOOLS = {
   quarn_wallet_pnl: { cost: 2, write: false },
   quarn_prepare_swap: { cost: 1, write: false },
   quarn_bridge_check: { cost: 1, write: false },
+  quarn_preflight: { cost: 3, write: false },
+  quarn_bundle_check: { cost: 1, write: false },
+  quarn_exit_plan: { cost: 1, write: false },
+  quarn_whats_changed: { cost: 0.5, write: false },
 } as const;
 
 export type ToolName = keyof typeof TOOLS;

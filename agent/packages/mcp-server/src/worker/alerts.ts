@@ -1,6 +1,6 @@
 import type { ScoreRow } from '../store/types.js';
 
-export type AlertKind = 'SCORE_DROP' | 'PUMP_EXHAUSTED' | 'DEV_SHARE_UP' | 'LIQUIDITY_DROP';
+export type AlertKind = 'SCORE_DROP' | 'PUMP_EXHAUSTED' | 'DEV_SHARE_UP' | 'LIQUIDITY_DROP' | 'LABEL_DOWN';
 export interface AlertCandidate { kind: AlertKind; detail: string; payload: Record<string, unknown> }
 
 const dev = (r: ScoreRow) => r.rating.breakdown.find((b) => b.signal === 'dev_share')?.raw ?? null;
@@ -11,6 +11,7 @@ const dev = (r: ScoreRow) => r.rating.breakdown.find((b) => b.signal === 'dev_sh
  * - PUMP_EXHAUSTED appears (absent before)
  * - dev_share rises > 10 percentage points
  * - liquidity falls > 40% within 1h
+ * - label falls from a pass (HEALTHY, WATCH) to COLLAPSING or DEAD since the previous score
  */
 export function evaluateAlerts(current: ScoreRow, hourAgo: ScoreRow | null, previous: ScoreRow | null, liqNow: number | null, liqHourAgo: number | null): AlertCandidate[] {
   const out: AlertCandidate[] = [];
@@ -27,6 +28,10 @@ export function evaluateAlerts(current: ScoreRow, hourAgo: ScoreRow | null, prev
   }
   if (liqNow !== null && liqHourAgo !== null && liqHourAgo > 0 && (liqHourAgo - liqNow) / liqHourAgo > 0.4) {
     out.push({ kind: 'LIQUIDITY_DROP', detail: `liquidity $${Math.round(liqHourAgo)} → $${Math.round(liqNow)} within 1h`, payload: { from: liqHourAgo, to: liqNow } });
+  }
+  const prevLabel = previous?.label ?? null;
+  if (prevLabel && (prevLabel === 'HEALTHY' || prevLabel === 'WATCH') && (current.label === 'COLLAPSING' || current.label === 'DEAD')) {
+    out.push({ kind: 'LABEL_DOWN', detail: `label ${prevLabel} → ${current.label}`, payload: { from: prevLabel, to: current.label } });
   }
   return out;
 }

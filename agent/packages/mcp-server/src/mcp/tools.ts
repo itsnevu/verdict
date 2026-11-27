@@ -7,6 +7,7 @@ import {
 import { sha, type QuarnService } from '../service.js';
 import type { Endpoint } from '../store/types.js';
 import { SKILL_DEFS } from './skill-tools.js';
+import { PLUS_DEFS } from './plus-tools.js';
 
 export interface CallCtx {
   /** self-declared (X-Agent-Id / _meta.agent_id); used for logs only, never for quota or ownership */
@@ -307,7 +308,7 @@ async function readOnchain(svc: QuarnService, address: string, inputs: Parameter
 }
 
 type AnyTool = (typeof TOOL_DEFS)[number] | typeof ATTEST_DEF | (typeof SKILL_DEFS)[number];
-export const ALL_TOOLS: readonly AnyTool[] = [...TOOL_DEFS, ATTEST_DEF, ...SKILL_DEFS];
+export const ALL_TOOLS: readonly AnyTool[] = [...TOOL_DEFS, ATTEST_DEF, ...SKILL_DEFS, ...PLUS_DEFS];
 export const TOOL_MAP = new Map<string, AnyTool>(ALL_TOOLS.map((t) => [t.name, t]));
 
 /** JSON Schema for tools/list (zod v4 built-in). */

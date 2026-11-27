@@ -12,6 +12,33 @@ export type Release = {
 
 export const releases: Release[] = [
   {
+    slug: 'build-17',
+    version: 'Build 17',
+    date: '2026-11-28',
+    title: 'Preflight, exit plans and workflows',
+    summary: 'One call before buying, a plan for selling, what changed since yesterday, ready-made workflows in your agent, and a Telegram bot on the same tools.',
+    tags: [{ type: 'New', label: 'quarn_preflight' }, { type: 'New', label: 'MCP prompts' }, { type: 'New', label: 'Telegram' }],
+    sections: [
+      {
+        type: 'New', title: 'quarn_preflight: GO, CAUTION or NO',
+        body: ['Rating, contract risks, observed tax, whether liquidity can be pulled and bundled launch wallets in one call, plus your QUARN.md rules when you pass them. Every reason names the check it came from.'],
+        bullets: ['NO: dead or collapsing rating, observed tax of 30% or more, heavy bundle, paused trading, no pool, or a QUARN.md rule', 'CAUTION: mutable tax, mint or blacklist functions, upgradeable proxy, pullable liquidity, or most checks unavailable'],
+      },
+      {
+        type: 'New', title: 'Three more tools',
+        body: ['quarn_bundle_check runs the bundler check on its own. quarn_exit_plan estimates impact and tax for a sell and splits it into chunks. quarn_whats_changed diffs a token against its rating from a day ago.'],
+      },
+      {
+        type: 'New', title: 'Workflows as MCP prompts',
+        body: ['ape_check, morning_brief, revoke_cleanup and exit_plan show up as slash commands in clients that support MCP prompts (in Claude Code: /mcp__quarn__ape_check). They chain the tools and never sign anything.'],
+      },
+      {
+        type: 'Update', title: 'Alerts and Telegram',
+        body: ['Watches now also alert when a token falls from HEALTHY or WATCH to COLLAPSING or DEAD. A Telegram bot answers /check, /scan, /bundle, /exit and /changed with the same tools and quotas.'],
+      },
+    ],
+  },
+  {
     slug: 'build-16',
     version: 'Build 16',
     date: '2026-11-27',

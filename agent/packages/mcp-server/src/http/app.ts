@@ -112,6 +112,10 @@ export function buildApp(svc: QuarnService, o: { trustProxyHops?: number; accoun
   app.get('/v1/scan/:addr', tool('scan', 'quarn_scan_token', (r) => ({ address: (r.params as P).addr }), 45));
   app.get('/v1/brief/:addr', tool('brief', 'quarn_agent_brief', (r) => ({ address: (r.params as P).addr }), 45));
   app.get('/v1/tokens', tool('default', 'quarn_list_runners', (r) => { const q = r.query as Q; return { label: q.label, minScore: num(q.minScore), limit: num(q.limit) }; }));
+  app.get('/v1/tokens/:addr/preflight', tool('default', 'quarn_preflight', (r) => { const q = r.query as Q; return { address: (r.params as P).addr, amountUsd: num(q.usd), minScore: num(q.minScore) }; }));
+  app.get('/v1/tokens/:addr/bundle', tool('default', 'quarn_bundle_check', (r) => ({ address: (r.params as P).addr })));
+  app.get('/v1/tokens/:addr/exit', tool('default', 'quarn_exit_plan', (r) => { const q = r.query as Q; return { address: (r.params as P).addr, amountUsd: num(q.usd), amount: num(q.amount), maxImpactPct: num(q.maxImpact) }; }));
+  app.get('/v1/tokens/:addr/changed', tool('default', 'quarn_whats_changed', (r) => ({ address: (r.params as P).addr, sinceHours: num((r.query as Q).hours) })));
   app.get('/v1/tokens/:addr/history', tool('default', 'quarn_token_history', (r) => ({ address: (r.params as P).addr, hours: num((r.query as Q).hours) })));
   app.get('/v1/explain/:addr', tool('default', 'quarn_explain_score', (r) => ({ address: (r.params as P).addr, signal: (r.query as Q).signal })));
   app.get('/v1/compare', tool('default', 'quarn_compare_tokens', (r) => ({ addresses: ((r.query as Q).addresses ?? '').split(',').filter(Boolean) })));

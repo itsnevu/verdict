@@ -1,5 +1,6 @@
 import type { QuarnService } from '../service.js';
 import { runTool, toolList, type CallCtx } from './tools.js';
+import { getPrompt, promptList } from './prompts.js';
 
 export const PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'] as const;
 export const SERVER_INFO = { name: 'quarn', title: 'quarn: on-chain token ratings', version: '0.1.0' };
@@ -9,7 +10,7 @@ export interface JsonRpcRequest { jsonrpc: '2.0'; id?: JsonRpcId; method: string
 export interface JsonRpcResponse { jsonrpc: '2.0'; id: JsonRpcId; result?: unknown; error?: { code: number; message: string; data?: unknown } }
 
 const INSTRUCTIONS =
-  'quarn judges whether an on-chain token is still alive. Call quarn_scan_token once before acting on a token, ' +
+  'quarn judges whether an on-chain token is still alive. Before buying, call quarn_preflight (one call: rating, contract, tax, liquidity, bundlers). Call quarn_scan_token once before acting on a token, ' +
   'quarn_agent_brief when you only need a sentence for a human, and quarn_watch_token instead of polling. ' +
   'Every result carries data, brief, _meta (sources, confidence, costUnits, degraded) and nextActions. Scores are deterministic, never from an LLM.';
 
@@ -32,13 +33,19 @@ export async function handleRpc(svc: QuarnService, msg: unknown, base: CallCtx):
     case 'initialize': {
       const asked = String(params.protocolVersion ?? '');
       const protocolVersion = (PROTOCOL_VERSIONS as readonly string[]).includes(asked) ? asked : PROTOCOL_VERSIONS[0];
-      return { jsonrpc: '2.0', id, result: { protocolVersion, capabilities: { tools: { listChanged: false } }, serverInfo: SERVER_INFO, instructions: INSTRUCTIONS } };
+      return { jsonrpc: '2.0', id, result: { protocolVersion, capabilities: { tools: { listChanged: false }, prompts: { listChanged: false } }, serverInfo: SERVER_INFO, instructions: INSTRUCTIONS } };
     }
     case 'notifications/initialized':
     case 'notifications/cancelled':
       return null;
     case 'ping':
       return isNotification ? null : { jsonrpc: '2.0', id, result: {} };
+    case 'prompts/list':
+      return { jsonrpc: '2.0', id, result: { prompts: promptList() } };
+    case 'prompts/get': {
+      const r = getPrompt(String(params.name ?? ''), (params.arguments ?? {}) as Record<string, unknown>);
+      return r.ok ? { jsonrpc: '2.0', id, result: r.result } : rpcError(id, -32602, `Invalid params: ${r.message}`);
+    }
     case 'tools/list':
       return { jsonrpc: '2.0', id, result: { tools: toolList() } };
     case 'tools/call': {
