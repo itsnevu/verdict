@@ -1,0 +1,12 @@
+import { NextResponse } from 'next/server';
+import { fail } from '@/lib/server/quarn';
+import { launchpadOf } from '@/lib/padchain';
+import { proxied } from '@/lib/montra';
+
+/** Launchpad that minted a token (traced onchain, cached). */
+export async function GET(_req: Request, { params }: { params: Promise<{ addr: string }> }) {
+  const { addr } = await params;
+  if (!/^0x[0-9a-fA-F]{40}$/.test(addr)) return fail(400, 'INVALID_ADDRESS', 'paste a 0x + 40 hex address');
+  const pad = await launchpadOf(addr);
+  return NextResponse.json({ data: pad ? { ...pad, icon: proxied(pad.icon) } : null }, { headers: { 'cache-control': 'public, max-age=3600' } });
+}

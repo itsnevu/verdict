@@ -1,0 +1,85 @@
+'use client';
+import { useEffect, useState } from 'react';
+import { BadgeCheck, ChefHat, Crosshair, Crown, Globe, Plus, Send } from 'lucide-react';
+
+export type Pad = { name: string; short: string; color: string; icon: string | null };
+export type Row = {
+  token: string; symbol: string; name?: string; image: string | null; pad: Pad | null;
+  website: string | null; x: string | null; telegram: string | null;
+  bornAt: number | null; mcap?: number | null; liq?: number | null; holders?: number | null;
+  progress?: number | null; stage?: 'new' | 'stretch' | 'migrated' | null;
+  taxPct?: number | null;
+  creator?: string | null;
+};
+type Facts = { holders: number; top10: number | null; dev: number | null; snipers: number | null; snipersCount: number; paid: boolean };
+const p = (v: number | null) => (v == null ? '—' : v >= 10 ? `${Math.round(v)}%` : `${v.toFixed(v >= 1 ? 1 : 2)}%`);
+
+const X = () => <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden><path d="M18.9 2H22l-7.6 8.7L23.3 22h-7l-5.5-7.2L4.5 22H1.4l8.1-9.3L1 2h7.2l5 6.6zm-1.2 18h1.7L7.4 3.9H5.6z" /></svg>;
+
+const age = (t: number | null) => {
+  if (!t) return '—';
+  const s = Math.max(0, (Date.now() - t) / 1000);
+  return s < 60 ? `${Math.round(s)}s` : s < 3600 ? `${Math.round(s / 60)}m` : s < 86400 ? `${Math.round(s / 3600)}h` : `${Math.round(s / 86400)}d`;
+};
+const usd = (n?: number | null) => (n == null ? '—' : n >= 1e6 ? `$${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `$${(n / 1e3).toFixed(1)}K` : `$${n.toFixed(0)}`);
+const grad = (a: string) => { let h = 0; for (const c of a) h = (h * 31 + c.charCodeAt(0)) >>> 0; const x = h % 360; return `linear-gradient(135deg, hsl(${x} 70% 55%), hsl(${(x + 60) % 360} 75% 40%))`; };
+
+/** One launch, BasedBot-style but quiet: logo with a launchpad badge, socials, age, cap and holders. */
+export default function LaunchRow({ r, onPick }: { r: Row; onPick: () => void }) {
+  const [broken, setBroken] = useState(false);
+  // BasedBot-style facts, loaded per row from the chain (cached server-side)
+  const [facts, setFacts] = useState<Facts | null>(null);
+  useEffect(() => {
+    let live = true;
+    const qs = new URLSearchParams({ ...(r.bornAt ? { born: String(r.bornAt) } : {}), ...(r.creator ? { creator: r.creator } : {}) });
+    const get = (n: number): void => {
+      fetch(`/api/quarn/tokeninfo/${r.token}?${qs}`).then((x) => x.json())
+        .then((j: { data?: Facts }) => { if (!live) return; if (j.data) setFacts(j.data); else if (n < 3) setTimeout(() => get(n + 1), 4000 * (n + 1)); })
+        .catch(() => { if (live && n < 3) setTimeout(() => get(n + 1), 4000 * (n + 1)); });
+    };
+    get(0);
+    return () => { live = false; };
+  }, [r.token, r.bornAt, r.creator]);
+  const stop = (e: React.MouseEvent) => e.stopPropagation();
+  return (
+    <li className="lr" onClick={onPick} onKeyDown={(e) => { if (e.key === 'Enter') onPick(); }} tabIndex={0} role="button" aria-label={`Open ${r.symbol}`}>
+      <span className="lr-av" style={r.image && !broken ? undefined : { background: grad(r.token) }}>
+        {r.image && !broken ? <img src={r.image} alt="" onError={() => setBroken(true)} /> : r.symbol.slice(0, 2)}
+        {r.pad && (
+          <span className="lr-pad" title={`Launched on ${r.pad.name}`} style={{ background: r.pad.icon ? '#0E0F14' : r.pad.color }}>
+            {r.pad.icon ? <img src={r.pad.icon} alt="" /> : r.pad.short}
+          </span>
+        )}
+      </span>
+      <span className="lr-main">
+        <span className="lr-top">
+          <b>{r.symbol}</b>
+          {r.name && r.name.toLowerCase() !== r.symbol.toLowerCase() && <em>{r.name}</em>}
+        </span>
+        <span className="lr-meta">
+          <span className="lr-age" title="Token age">{age(r.bornAt)}</span>
+          {r.website && <a href={r.website} target="_blank" rel="noreferrer" onClick={stop} aria-label="Website" title={r.website}><Globe aria-hidden /></a>}
+          {r.x && <a href={r.x} target="_blank" rel="noreferrer" onClick={stop} aria-label="X" title={r.x}><X /></a>}
+          {r.telegram && <a href={r.telegram} target="_blank" rel="noreferrer" onClick={stop} aria-label="Telegram" title={r.telegram}><Send aria-hidden /></a>}
+          {r.taxPct != null && <span className={`lr-tax ${r.taxPct >= 5 ? 'hi' : ''}`} title="Fee on every buy and sell, set by the creator">Tax {r.taxPct}%</span>}
+          {r.pad && <span className="lr-padname">{r.pad.name}</span>}
+        </span>
+        <span className="lr-facts">
+          {facts ? <>
+            <span className={facts.top10 != null && facts.top10 >= 30 ? 'warn' : ''} title="Top 10 holders' share (pools and contracts excluded)"><Crown aria-hidden />{p(facts.top10)}</span>
+            <span className={facts.dev != null && facts.dev >= 5 ? 'warn' : ''} title="Creator still holds"><ChefHat aria-hidden />{p(facts.dev)}</span>
+            <span className={facts.snipers != null && facts.snipers >= 5 ? 'warn' : ''} title={`${facts.snipersCount} first-block buyers still hold`}><Crosshair aria-hidden />{p(facts.snipers)}</span>
+            <span className={facts.paid ? 'ok' : 'off'} title={facts.paid ? 'Paid DexScreener profile' : 'No paid DexScreener profile'}><BadgeCheck aria-hidden />{facts.paid ? 'Paid' : 'Unpaid'}</span>
+          </> : <span className="lr-fload" aria-label="Loading token facts" />}
+        </span>
+      </span>
+      <span className="lr-side">
+        <span className="lr-num">{r.mcap != null ? <><small>MC</small> {usd(r.mcap)}</> : <><small>Liq</small> {usd(r.liq)}</>}</span>
+        {r.holders != null && <span className="lr-sub">{r.holders} holders</span>}
+        {r.stage === 'migrated' ? <span className="lr-mig">Migrated</span>
+          : r.progress != null ? <span className={`lr-prog ${r.stage ?? ''}`}><i style={{ width: `${Math.min(100, r.progress)}%` }} /><span>{r.progress.toFixed(0)}%</span></span>
+          : <Plus className="lr-plus" aria-hidden />}
+      </span>
+    </li>
+  );
+}

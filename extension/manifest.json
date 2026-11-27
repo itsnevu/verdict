@@ -1,11 +1,11 @@
 {
   "manifest_version": 3,
-  "name": "VERDICT: token verdicts on DexScreener and Uniswap",
-  "short_name": "VERDICT",
+  "name": "Quarn: token ratings on DexScreener and Uniswap",
+  "short_name": "Quarn",
   "version": "0.1.0",
-  "description": "Shows the VERDICT score, label and reasons for the token you are looking at on DexScreener and Uniswap.",
+  "description": "Shows the Quarn score, label and reasons for the token you are looking at on DexScreener and Uniswap.",
   "action": {
-    "default_title": "VERDICT",
+    "default_title": "Quarn",
     "default_popup": "popup.html"
   },
   "background": {
@@ -17,7 +17,7 @@
   ],
   "host_permissions": [
     "https://api.dexscreener.com/*",
-    "https://verdictagent.xyz/*",
+    "https://quarn.xyz/*",
     "http://127.0.0.1/*",
     "http://localhost/*"
   ],

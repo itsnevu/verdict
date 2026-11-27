@@ -1,43 +1,55 @@
-import SmoothScroll from '@/components/fx/SmoothScroll';
-import GlobalFx from '@/components/fx/GlobalFx';
-import Splash from '@/components/Splash';
-import Header from '@/components/Header';
-import Hero from '@/components/sections/Hero';
-import Marquee from '@/components/sections/Marquee';
-import Capabilities from '@/components/sections/Capabilities';
-import Connect from '@/components/sections/Connect';
-import TryLive from '@/components/sections/TryLive';
-import LiveStrip from '@/components/sections/LiveStrip';
-import Arcade from '@/components/sections/Arcade';
-import Toolkit from '@/components/sections/Toolkit';
-import Onchain from '@/components/sections/Onchain';
-import Roadmap from '@/components/sections/Roadmap';
-import Install from '@/components/sections/Install';
-import Footer from '@/components/sections/Footer';
-import { brand } from '@/lib/content';
+import Hero from '@/components/home/Hero';
+import Showcase from '@/components/home/Showcase';
+import Numbers from '@/components/home/Numbers';
+import LiveScan from '@/components/home/LiveScan';
+import Activity from '@/components/home/Activity';
+import Gate from '@/components/home/Gate';
+import Access from '@/components/home/Access';
+import Connect from '@/components/home/Connect';
+import Oracle from '@/components/home/Oracle';
+import Builders from '@/components/home/Builders';
+import Faq from '@/components/home/Faq';
+import Closing from '@/components/home/Closing';
+import Badge from '@/components/ui/Badge';
+import { activity, tryLive } from '@/lib/site-data';
+import { inter } from '@/lib/fonts';
+import '../home.css';
 
 export default function Page() {
   return (
-    <>
-      <SmoothScroll />
-      <GlobalFx />
-      <Splash />
-      <Header />
-      <main>
-        <Hero />
-        <Marquee />
-        <Capabilities />
-        <Connect />
-        <TryLive />
-        <Arcade />
-        <Toolkit />
-        <LiveStrip fallback={['judge before you act', 'robinhood chain', 'claude code', 'codex', 'no custody', 'mcp']} />
-        <Onchain />
-        <Roadmap />
-        <Install />
-      </main>
-      <Footer />
-      <div className="noise" aria-hidden />
-    </>
+    // the Inter variable feeds the mockups (Aeonik fallback, ticker); page text stays on the system stack
+    <div className={inter.variable}>
+      <Hero />
+      <Showcase />
+      <Numbers />
+
+      <section id="try" className="frame" aria-labelledby="try-h">
+        <div className="split">
+          <div>
+            <Badge tone="accent">{tryLive.badge}</Badge>
+            <h2 id="try-h" className="h2"><span className="line">{tryLive.title}</span><span className="line">{tryLive.title2}</span></h2>
+            <p className="lede">{tryLive.sub}</p>
+            <LiveScan />
+          </div>
+          <div>
+            <Badge tone="accent">{activity.badge}</Badge>
+            <h2 className="h2">{activity.title}</h2>
+            <p className="lede">{activity.sub}</p>
+            <Activity />
+          </div>
+        </div>
+      </section>
+
+      <section id="gate" className="frame ruled" aria-labelledby="gate-h">
+        <Gate />
+      </section>
+
+      <Access />
+      <Connect />
+      <Oracle />
+      <Builders />
+      <Faq />
+      <Closing />
+    </div>
   );
 }

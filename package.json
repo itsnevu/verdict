@@ -1,31 +1,36 @@
 {
-  "name": "verdict",
+  "name": "rating",
   "version": "3.0.0",
   "private": true,
-  "description": "VERDICT — scroll-driven cinematic landing page for an onchain terminal agent",
+  "description": "Quarn \u2014 website for an onchain MCP agent (landing, docs, changelog)",
   "scripts": {
     "dev": "next dev -p 3001",
     "build": "next build",
     "start": "next start -p 3001",
-    "lint": "next lint"
+    "lint": "next lint",
+    "verify:rpc": "tsx scripts/verify-rpc.ts",
+    "seed": "tsx scripts/seed-pools.ts"
   },
   "dependencies": {
-    "framer-motion": "11.18.2",
-    "gsap": "3.12.7",
-    "lenis": "1.1.18",
+    "better-sqlite3": "^13.2.0",
+    "lightweight-charts": "^4.2.0",
     "lucide-react": "0.474.0",
     "next": "15.1.6",
     "react": "19.0.0",
     "react-dom": "19.0.0",
-    "three": "0.172.0"
+    "viem": "^2.58.8"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.1.11",
+    "@types/better-sqlite3": "^9.6.0",
     "@types/node": "22.13.1",
     "@types/react": "19.0.8",
     "@types/react-dom": "19.0.3",
-    "@types/three": "0.172.0",
     "tailwindcss": "^4.1.11",
+    "tsx": "^4.23.15",
     "typescript": "5.7.3"
+  },
+  "allowScripts": {
+    "better-sqlite3@13.2.0": true
   }
 }

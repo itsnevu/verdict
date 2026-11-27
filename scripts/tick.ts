@@ -1,0 +1,122 @@
+import { db } from '../lib/db'
+import { fetchLogs } from '../lib/logsource'
+import { rawCall } from '../lib/rpc/proxy'
+import { rebuildBuckets } from '../lib/candles'
+
+const V4_SWAP = '0x40e9cecb9f5f1f1c5b9c97dec2917b7ee92e57ba5563708daca94dd84ad7112f'
+const V2_SWAP = '0xd78ad95fa46c994b6551d0da85fc275fe613ce37657fb8d5e3d130840159d822'
+const MIN_SPAN = 100
+const MAX_SPAN = 1000
+
+const g = globalThis as any
+if (!g.__tick) g.__tick = { running: false, span: new Map<string, number>(), started: false }
+
+export function startTick() {
+  if (g.__tick.started) return
+  g.__tick.started = true
+  setInterval(() => { void tick() }, 10_000).unref?.()
+}
+
+async function tick() {
+  if (g.__tick.running) return
+  g.__tick.running = true
+  try {
+    const pools = db.prepare(
+      'SELECT chain, pool, kind, manager, pool_id, base_is_token0, last_indexed_block FROM pools WHERE manager IS NOT NULL'
+    ).all() as { chain: string; pool: string; kind: string; manager: string; pool_id: string | null; base_is_token0: number | null; last_indexed_block: number }[]
+
+    if (!pools.length) return
+    const latest = Number(await rawCall('eth_blockNumber', [], 'bg'))
+
+    for (const p of pools) {
+      try {
+        let from = p.last_indexed_block + 1
+        let span = g.__tick.span.get(p.pool) ?? MAX_SPAN
+        const isV4 = p.kind === 'v4'
+
+        while (from <= latest) {
+          const to = Math.min(from + span - 1, latest)
+          const logs = await fetchLogs({
+            address: p.manager,
+            topic0: isV4 ? V4_SWAP : V2_SWAP,
+            topic1: isV4 && p.pool_id ? p.pool_id : undefined,
+            from, to,
+          })
+          await ensureBlocks(logs)
+          insertLogs(p, logs)
+          rebuildBuckets(p.chain, p.pool, logs.map((l: any) => Number(l.__ts)).filter(Boolean))
+          db.prepare('UPDATE pools SET last_indexed_block = ? WHERE pool = ?').run(to, p.pool)
+          from = to + 1
+          span = Math.min(MAX_SPAN, Math.round(span * 1.5))
+          g.__tick.span.set(p.pool, span)
+        }
+      } catch (e) {
+        const span = g.__tick.span.get(p.pool) ?? MAX_SPAN
+        g.__tick.span.set(p.pool, Math.max(MIN_SPAN, Math.floor(span / 2)))
+        db.prepare('INSERT INTO index_errors (ts, pool, reason) VALUES (?, ?, ?)')
+          .run(Date.now(), p.pool, String((e as Error).message).slice(0, 200))
+      }
+    }
+  } catch {
+    // dicoba lagi di tick berikutnya
+  } finally {
+    g.__tick.running = false
+  }
+}
+
+async function ensureBlocks(logs: any[]) {
+  const blocks = [...new Set(logs.map((l) => Number(l.blockNumber)))]
+  const missing = blocks.filter((b) => !db.prepare('SELECT 1 FROM blocks WHERE block = ?').get(b))
+  const insB = db.prepare('INSERT OR IGNORE INTO blocks (block, ts) VALUES (?, ?)')
+  const tsOf = db.prepare('SELECT ts FROM blocks WHERE block = ?')
+
+  for (const b of missing) {
+    try {
+      const blk: any = await rawCall('eth_getBlockByNumber', ['0x' + b.toString(16), false], 'bg')
+      insB.run(b, Number(blk.timestamp))
+    } catch {
+      insB.run(b, Math.floor(Date.now() / 1000))
+    }
+  }
+  for (const l of logs) l.__ts = (tsOf.get(Number(l.blockNumber)) as any)?.ts ?? Math.floor(Date.now() / 1000)
+}
+
+const word = (d: string, i: number) => BigInt('0x' + d.slice(2 + i * 64, 2 + (i + 1) * 64))
+const signed = (v: bigint) => (v >= 1n << 127n ? v - (1n << 128n) : v)
+
+function priceFromSqrt(sqrt: bigint, baseIsToken0: boolean) {
+  const Q96 = 1n << 96n
+  const scaled = (sqrt * sqrt * 10n ** 18n) / (Q96 * Q96)
+  const raw = Number(scaled) / 1e18
+  return baseIsToken0 ? raw : 1 / raw
+}
+
+function insertLogs(p: { chain: string; pool: string; kind: string; base_is_token0: number | null }, logs: any[]) {
+  if (!logs.length) return
+  const stmt = db.prepare(`INSERT OR IGNORE INTO swaps
+    (chain, tx_hash, log_index, block, ts, pool, sender, side, amount0, amount1, price_quote)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+
+  const run = db.transaction((rows: any[]) => {
+    for (const l of rows) {
+      const d = String(l.data)
+      const sender = '0x' + String(l.topics?.[2] ?? '').slice(26).toLowerCase()
+      let a0: bigint, a1: bigint, price: number | null = null
+
+      if (p.kind === 'v4') {
+        a0 = signed(word(d, 0))
+        a1 = signed(word(d, 1))
+        const sqrt = word(d, 2)
+        if (sqrt > 0n) price = priceFromSqrt(sqrt, p.base_is_token0 === 1)
+      } else {
+        const i0 = word(d, 0), i1 = word(d, 1), o0 = word(d, 2), o1 = word(d, 3)
+        a0 = i0 > 0n ? i0 : -o0
+        a1 = i1 > 0n ? i1 : -o1
+      }
+
+      stmt.run(p.chain, l.transactionHash, Number(l.logIndex), Number(l.blockNumber), Number(l.__ts),
+        p.pool, sender, a0 > 0n ? 'in0' : 'in1', a0.toString(), a1.toString(), price)
+    }
+  })
+  run(logs)
+}

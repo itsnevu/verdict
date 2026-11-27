@@ -1,5 +1,5 @@
-// Fetches verdicts for the content script. Runs in the extension, so no CORS and no API key in pages.
-const DEFAULT_API = 'https://verdictagent.xyz';
+// Fetches ratings for the content script. Runs in the extension, so no CORS and no API key in pages.
+const DEFAULT_API = 'https://quarn.xyz';
 const ADDR = /^0x[0-9a-fA-F]{40}$/;
 
 async function apiBase() {
@@ -17,16 +17,16 @@ async function resolveToken({ chain, pair, token }) {
 }
 
 chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
-  if (msg?.type !== 'verdict') return false;
+  if (msg?.type !== 'rating') return false;
   (async () => {
     try {
-      if (msg.chain && msg.chain !== 'robinhood') return reply({ error: 'VERDICT scores Robinhood Chain tokens for now' });
+      if (msg.chain && msg.chain !== 'elysium') return reply({ error: 'Quarn scores Elysium tokens for now' });
       const token = await resolveToken(msg);
       if (!token) return reply({ error: 'no token on this page' });
       const r = await fetch(`${await apiBase()}/v1/scan/${token}`, { headers: { 'x-agent-id': 'browser-extension' } });
       reply(await r.json());
     } catch (e) {
-      reply({ error: 'VERDICT API not reachable' });
+      reply({ error: 'Quarn API not reachable' });
     }
   })();
   return true; // async reply

@@ -1,70 +1,84 @@
-# VERDICT — From Intent to Execution
+# Quarn — Onchain powers for your agent
 
-Landing page untuk VERDICT, agent terminal onchain yang membaca, menulis, menjalankan perintah, lalu berhenti di tombol Y.
-Halaman ini panjang dan dikendalikan scroll, dengan hero yang di-pin, satu mark WebGL, dan section-section yang bisa dimainkan.
+Situs Quarn: landing, changelog, docs, terms dan privacy. Bahasa visualnya gelap dan teknis (latar nyaris hitam, dot matrix, rail 1px, badge pill mono, mockup produk yang hidup); isinya milik Quarn.
+Inventaris web lama (KEEP / MERGE / DROP) ada di [REBUILD.md](REBUILD.md).
 
-Stack: Next.js 15 (App Router) · TypeScript · Tailwind v4 · GSAP 3 + ScrollTrigger · Lenis · three.js · Framer Motion · Lucide.
+Stack: Next.js 15 (App Router) · TypeScript · Tailwind v4 (token sebagai CSS variable) · next/font (Inter, IBM Plex Mono) · Lucide.
 
 ## Menjalankan
 
 ```bash
 npm install
-npm run dev          # http://localhost:3000
-npm run build && npm run start   # production
+npm run dev                       # http://localhost:3001
+npm run build && npm run start    # production, port 3001
 ```
 
-Jangan menjalankan `next dev` dan `next start` dari folder `.next` yang sama secara bersamaan. Kalau halaman tiba-tiba tampil tanpa style, hapus `.next` lalu build ulang.
+API Quarn dibaca lewat `QUARN_API_URL` (default `http://127.0.0.1:8080`). Tanpa API, halaman tetap jalan: scan live menampilkan pesan, feed aktivitas memakai sesi contoh, footer menampilkan "API unreachable".
+
+## Subdomain, login dan dashboard
+
+Satu deployment melayani tiga host (lihat `middleware.ts`): `quarn.xyz` (situs), `docs.quarn.xyz` (docs, di-rewrite ke `/docs/*`) dan `app.quarn.xyz` (`/login` dan dashboard `/app`, `/app/keys`). Lokal: `localhost:3001`, `docs.localhost:3001`, `app.localhost:3001`.
+
+- Login = Sign-In with Ethereum (tanpa gas). Dashboard **invite-only**: wallet baru wajib kode `QRN-XXXX-XXXX`; wallet yang sudah punya akun cukup tanda tangan.
+- Sesi disimpan di cookie httpOnly `quarn_session`; route `app/api/quarn/*` meneruskannya ke API sebagai `X-Quarn-Session`. Route yang mengubah state mengecek header `Origin`.
+- Key buatan dashboard punya scope `read`, `watch`, `registry` saja (tidak pernah `attest`), maks 10 per akun.
+- Watchlist dan QUARN.md di dashboard disimpan di localStorage browser.
+
+Env situs:
+
+| Variabel | Isi |
+|---|---|
+| `QUARN_API_URL` | URL API Quarn (default `http://127.0.0.1:8080`) |
+| `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_DOCS_URL` | `https://quarn.xyz`, `https://app.quarn.xyz`, `https://docs.quarn.xyz` (kosong = path relatif) |
+| `ELYSIUM_RPC_URL` | RPC untuk nomor blok di status bar (default RPC publik Elysium) |
+
+Env API (`agent/`): `APP_DOMAIN` harus sama persis dengan host halaman login (`app.quarn.xyz`; lokal `app.localhost:3001`), `SESSION_TTL_HOURS` (168), `MAX_KEYS_PER_USER` (10). Akun, sesi, dan invite butuh `DATABASE_URL` supaya tidak hilang saat restart.
+
+Membuat kode invite (di `agent/`, dengan `DATABASE_URL` yang sama dengan server):
+
+```bash
+npm run invite -- create --label "teman" --uses 1 --days 14   # kode tampil sekali
+npm run invite -- list
+npm run invite -- revoke QRN-XXXX-XXXX
+```
+
+Jangan menjalankan `next dev` dan `next start` dari folder `.next` yang sama bersamaan. Kalau build gagal dengan `WasmHash` atau halaman tampil tanpa style, hapus `.next` lalu build ulang.
 
 ## Struktur
 
 ```
 app/
-  layout.tsx        fonts (Bricolage Grotesque, Inter Tight, JetBrains Mono), theme boot script
-  page.tsx          section order
-  globals.css       tokens, light/dark themes, every component style
+  layout.tsx            font, header, footer, skip-link, observer reveal
+  page.tsx              urutan section landing
+  globals.css           token warna/radius/tipografi + semua style komponen
+  changelog/            daftar rilis + /changelog/[slug] (TOC, Copy link, Copy for AI)
+  docs/                 31 tool (anchor /docs#nama_tool), connect, QUARN.md, API, oracle, skor
+  terms/ privacy/       dokumen legal dengan TOC sticky dan progress bar
+  api/quarn/            proxy ke API: scan, tokens, tool, health + auth, me, keys, dash (dashboard)
+  (auth)/login          halaman login (app.quarn.xyz/login)
+  (dash)/app            dashboard dan API keys (butuh sesi)
 lib/
-  content.ts        ALL copy, addresses, hashes, data
-  runtime.ts        live block store, hero progress, lenis ref, storage, arrow-key helper
+  site-data.ts          SEMUA copy dan data landing
+  tool-catalog.ts       dibuat dari definisi tool MCP di agent/ (jangan diedit manual)
+  changelog.ts          catatan rilis (sumber: agent/PROGRESS.md + git)
+  legal.ts              teks terms dan privacy (flag draft)
 components/
-  Splash.tsx        boot log, sekali per session (sessionStorage), Esc untuk skip
-  Header.tsx        progress bar, nav, theme toggle, Install + block odometer
-  OrbMark.tsx       three.js: bola dari lima pita, drag untuk memutar, kamera masuk pada p≈0.6
-  fx/
-    SmoothScroll    Lenis ↔ ScrollTrigger sync
-    GlobalFx        data-reveal / data-split / data-draw / data-magnetic / data-tilt + custom cursor
-    Split           split per karakter, aria-label di parent
-    Odometer        strip digit 0–9
-    Particles       debu tinta di canvas, pause saat offscreen
-    Ui              CopyBtn, CmdBlock, Segmented (radiogroup), Tabs, Kicker
-  sections/
-    Hero            pin 600vh, satu timeline scrub, 5 fase, drum, rail 7 bab, keycap Y
-    Marquee         track solid + outline berlawanan arah
-    Arcade          3 misi, gate Y/N/A, mode ask/edits/auto, intent bebas, 5 badge (localStorage)
-    Toolkit         7 kartu interaktif + tool registry
-    Nexus           stats, live market, mesh escrow 5 tx, simulator wallet, tab dev
-    Onchain         chart TVL (hover + tombol panah + tabel sr-only), simulasi verifikasi, kontrak
-    Roadmap         tab level, 12 fitur, kartu $VDCT + accordion
-    Install         gembok parallax, tab platform, langkah
-    Footer          kolom, wordmark raksasa, legal
+  ui/                   Badge (satu-satunya pill), Button, CopyButton, Icon, Reveal
+  mock/                 ConsoleMock, CandleChart (canvas + rAF), StepMocks — aria-hidden, inert
+  home/                 Hero, ProductView (dock), Showcase, Numbers, LiveScan, Activity, Gate, Access, Connect, Oracle, Faq, Closing
+  doc/                  PageHero, Toc (scroll-spy), Progress, LegalPage
+  changelog/            ReleaseList, ShareButtons
 ```
-
-## Atribut deklaratif
-
-| atribut | efek |
-|---|---|
-| `data-reveal` | reveal 3D sekali jalan, stagger 50 ms antar elemen bersaudara |
-| `data-split="io"` | karakter muncul saat masuk viewport |
-| `data-magnetic` | mengikuti kursor maksimal 12 px, kembali dengan spring |
-| `data-tilt="n"` | miring ke arah kursor maksimal n derajat |
-| `data-cursor="label"` | ring kursor membesar dan menampilkan label |
-| `data-lenis-prevent` | panel yang scroll sendiri |
-
-## Aksesibilitas
-
-- `prefers-reduced-motion`: hero tidak di-pin dan semua fase ditumpuk statis; marquee, odometer, tilt, magnetic, dan cursor dimatikan.
-- Kontrol kustom memakai role ARIA yang sesuai dan bisa dioperasikan dengan tombol panah.
-- Terminal arcade memakai `aria-live`. Chart punya tabel alternatif.
 
 ## Mengganti copy
 
-Edit `lib/content.ts`. Tidak ada copy yang di-hardcode di komponen kecuali label UI kecil.
+Edit `lib/site-data.ts`. Katalog tool dibuat ulang dari server MCP; setelah tool di `agent/` berubah, perbarui `lib/tool-catalog.ts` dari `agent/packages/mcp-server/src/mcp/{tools,skill-tools}.ts`.
+Teks terms dan privacy masih berlabel Draft (`draft: true` di `lib/legal.ts`). Matikan setelah ditinjau.
+
+## Aksesibilitas dan motion
+
+- Kontras: teks body ≥ 9:1 di semua latar, angka di atas glow ≥ 15:1. `--text-muted`/`--text-dim` hanya untuk metadata dan dekorasi.
+- Focus ring 2px `--accent` offset 2px, skip-link, satu `h1` per halaman tanpa lompatan level heading.
+- Tab, radiogroup, dan accordion memakai role ARIA dan tombol panah; gate mendengarkan Y/N/A.
+- `prefers-reduced-motion`: marquee berhenti dan dibungkus, chart digambar sekali, count-up dan rotasi feed dimatikan, reveal hanya opacity.
+- Angka di section numbers dirender final di server; count-up berjalan sekali dan tidak pernah reset.

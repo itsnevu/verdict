@@ -1,89 +1,70 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { ArrowUpRight, Menu, Moon, Sun, X as Close } from 'lucide-react';
-import { ScrollTrigger } from 'gsap/ScrollTrigger';
-import Odometer from './fx/Odometer';
-import BrandMark from './BrandMark';
-import { brand, nav } from '@/lib/content';
-import { scrollToId, useBlock } from '@/lib/runtime';
-
-export function Logo({ size = 26 }: { size?: number }) {
-  return <BrandMark size={size} className="logo" />;
-}
-
-function XLogo() {
-  return (
-    <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden><path fill="currentColor" d="M18.2 2h3.4l-7.4 8.5L23 22h-6.8l-5.3-7-6.1 7H1.4l7.9-9L1 2h7l4.8 6.4L18.2 2zm-1.2 18h1.9L7.1 4H5.1l11.9 16z" /></svg>
-  );
-}
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import { ArrowUpRight } from 'lucide-react';
+import Logo from './Logo';
+import { ButtonLink } from './ui/Button';
+import { appHref, cta, nav } from '@/lib/site-data';
 
 export default function Header() {
-  const bar = useRef<HTMLDivElement>(null);
-  const [scrolled, setScrolled] = useState(false);
-  const [hidden, setHidden] = useState(false);
+  const path = usePathname();
   const [open, setOpen] = useState(false);
-  const [theme, setTheme] = useState<'light' | 'dark'>('light');
-  const block = useBlock();
+  const [scrolled, setScrolled] = useState(false);
+  const burger = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLElement>(null);
 
   useEffect(() => {
-    const t = (document.documentElement.dataset.theme as 'light' | 'dark') || 'light';
-    setTheme(t);
-    const st = ScrollTrigger.create({
-      start: 0, end: 'max',
-      onUpdate: (self) => {
-        if (bar.current) bar.current.style.transform = `scaleX(${self.progress})`;
-        setScrolled(self.scroll() > 40);
-        setHidden(self.direction === 1 && self.scroll() > 240);
-      },
-    });
-    return () => st.kill();
+    const on = () => setScrolled(window.scrollY > 8);
+    on();
+    addEventListener('scroll', on, { passive: true });
+    return () => removeEventListener('scroll', on);
   }, []);
 
-  const toggleTheme = () => {
-    const n = theme === 'light' ? 'dark' : 'light';
-    setTheme(n);
-    document.documentElement.dataset.theme = n;
-    try { localStorage.setItem('verdict-theme', n); } catch { /* blocked */ }
-  };
+  useEffect(() => { setOpen(false); }, [path]);
 
-  const go = (id: string) => { setOpen(false); scrollToId(id); };
+  useEffect(() => {
+    if (!open) return;
+    document.body.style.overflow = 'hidden';
+    panel.current?.querySelector<HTMLElement>('a')?.focus();
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { setOpen(false); burger.current?.focus(); } };
+    addEventListener('keydown', key);
+    return () => { document.body.style.overflow = ''; removeEventListener('keydown', key); };
+  }, [open]);
+
+  const current = (href: string) => (!href.includes('#') && (path === href || path.startsWith(`${href}/`)) ? 'page' : undefined);
 
   return (
-    <header className={`hdr ${scrolled ? 'is-scrolled' : ''} ${open ? 'is-open' : ''} ${hidden && !open ? 'is-hidden' : ''}`}>
-      <div className="hdr-bar" ref={bar} aria-hidden />
-      <div className="hdr-in">
-        <a href="#top" className="brand" aria-label={`${brand.name} home`}>
-          <Logo /> <span className="brand-n">{brand.name}</span>
-        </a>
-        <nav className="hdr-nav" aria-label="Primary">
-          {nav.map((n) => (
-            <a key={n.id} href={`#${n.id}`} onClick={(e) => { e.preventDefault(); go(n.id); }}>
-              {n.label}<ArrowUpRight size={13} className="arr" aria-hidden />
-            </a>
-          ))}
-        </nav>
-        <div className="hdr-r">
-          {brand.xUrl && <a className="icon-btn" href={brand.xUrl} target="_blank" rel="noreferrer" aria-label={`${brand.name} on X`}><XLogo /></a>}
-          <button type="button" className="icon-btn" onClick={toggleTheme} aria-label={`Switch to ${theme === 'light' ? 'dark' : 'light'} theme`} aria-pressed={theme === 'dark'}>
-            {theme === 'light' ? <Moon size={15} aria-hidden /> : <Sun size={15} aria-hidden />}
-          </button>
-          <button type="button" className="btn-install" data-cursor="install" data-magnetic onClick={() => go('install')}>
-            Install {brand.launched
-              ? <span className="badge-odo" aria-label={`block ending ${block % 1000}`}><Odometer value={block % 1000} pad={3} group={false} /></span>
-              : <span className="badge-odo">soon</span>}
-          </button>
-          <button type="button" className="icon-btn hdr-menu" aria-expanded={open} aria-controls="mnav" aria-label="Menu" onClick={() => setOpen((o) => !o)}>
-            {open ? <Close size={17} aria-hidden /> : <Menu size={17} aria-hidden />}
+    <>
+      <div className={`hdr-fade ${scrolled || open ? 'on' : ''}`} aria-hidden />
+      <header className="hdr">
+        <div className="hdr-in">
+          <Link href="/" className="brand" aria-label="Quarn home"><Logo /></Link>
+          <nav className="hdr-nav" aria-label="Primary">
+            {nav.map((n) => <Link key={n.href} href={n.href} aria-current={current(n.href)}>{n.label}</Link>)}
+          </nav>
+          <div className="hdr-cta">
+            <Link href={appHref('/login')} className="hdr-login">Log in</Link>
+            <ButtonLink href={cta.docs.href} variant="outline" size="sm">{cta.docs.label}</ButtonLink>
+            <ButtonLink href={cta.primary.href} size="sm">{cta.primary.label}</ButtonLink>
+          </div>
+          <button ref={burger} type="button" className="hdr-burger" aria-expanded={open} aria-controls="mnav" aria-label={open ? 'Close menu' : 'Open menu'} onClick={() => setOpen((o) => !o)}>
+            <span aria-hidden /><span aria-hidden />
           </button>
         </div>
-      </div>
-      <nav id="mnav" className="mnav" aria-label="Mobile" hidden={!open}>
-        {nav.map((n, i) => (
-          <a key={n.id} href={`#${n.id}`} onClick={(e) => { e.preventDefault(); go(n.id); }}>
-            <span className="mono">0{i + 1}</span> {n.label}
-          </a>
-        ))}
+      </header>
+      <nav id="mnav" ref={panel} className="mnav" aria-label="Mobile" hidden={!open}>
+        <ul>
+          {nav.map((n) => (
+            <li key={n.href}><Link href={n.href} aria-current={current(n.href)} onClick={() => setOpen(false)}>{n.label}<ArrowUpRight aria-hidden /></Link></li>
+          ))}
+        </ul>
+        <div className="cta-row" onClick={() => setOpen(false)}>
+          <ButtonLink href={cta.primary.href} block>{cta.primary.label}</ButtonLink>
+          <ButtonLink href={cta.docs.href} variant="outline" block>{cta.docs.label}</ButtonLink>
+          <ButtonLink href={appHref('/login')} variant="ghost" block>Log in</ButtonLink>
+        </div>
       </nav>
-    </header>
+    </>
   );
 }

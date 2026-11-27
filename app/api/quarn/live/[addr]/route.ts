@@ -1,0 +1,64 @@
+import { NextResponse } from 'next/server';
+import { fail } from '@/lib/server/quarn';
+import { gtGet } from '@/lib/gt';
+
+// every GeckoTerminal call goes through lib/gt: shared rate limit, 55 s cache, stale copy served while it refreshes
+const get = async (path: string, _revalidate?: number) => {
+  // GeckoTerminal's free limit answers 429 for a few seconds when it is busy: wait and retry before failing
+  for (let i = 0; ; i++) {
+    try { return JSON.parse(await gtGet(`/networks/elysium${path}`)) }
+    catch (e) { if (i >= 2) throw e; await new Promise((r) => setTimeout(r, 2500 * (i + 1))) }
+  }
+}
+
+/** Window → GeckoTerminal OHLCV query. */
+const IV: Record<string, string> = {
+  '1m': 'minute?aggregate=1&limit=300', '5m': 'minute?aggregate=5&limit=300', '15m': 'minute?aggregate=15&limit=300',
+  '1h': 'hour?aggregate=1&limit=300', '4h': 'hour?aggregate=4&limit=300', '1d': 'day?aggregate=1&limit=300',
+};
+const TF: Record<string, string> = {
+  '1h': 'minute?aggregate=1&limit=60',
+  '24h': 'minute?aggregate=15&limit=96',
+  '7d': 'hour?aggregate=1&limit=168',
+  '30d': 'hour?aggregate=4&limit=180',
+};
+
+type Trade = { attributes: { block_timestamp: string; tx_hash: string; tx_from_address: string; kind: 'buy' | 'sell'; volume_in_usd: string; from_token_amount: string; to_token_amount: string; price_from_in_usd: string; price_to_in_usd: string } };
+
+/**
+ * Live market of one Elysium token from its deepest pool (GeckoTerminal): USD candles for the window
+ * and the latest swaps. Cached a few seconds so many viewers share one upstream call.
+ */
+export async function GET(req: Request, { params }: { params: Promise<{ addr: string }> }) {
+  const { addr } = await params;
+  if (!/^0x[0-9a-fA-F]{40}$/.test(addr)) return fail(400, 'INVALID_ADDRESS', 'paste a 0x + 40 hex address');
+  const sp = new URL(req.url).searchParams;
+  const tf = IV[sp.get('iv') ?? ''] ?? TF[sp.get('tf') ?? '24h'] ?? TF['24h']!;
+  const currency = sp.get('cur') === 'token' ? 'token' : 'usd';
+  const a = addr.toLowerCase();
+  try {
+    const pools = await get(`/tokens/${a}/pools?page=1`, 120);
+    const pool = pools.data?.[0];
+    if (!pool) return NextResponse.json({ data: null });
+    const id: string = pool.attributes.address;
+    const base = (pool.relationships?.base_token?.data?.id ?? '').endsWith(a);
+    const [o, t] = await Promise.all([
+      get(`/pools/${id}/ohlcv/${tf}&currency=${currency}&token=${base ? 'base' : 'quote'}`, 20),
+      get(`/pools/${id}/trades`, 8),
+    ]);
+    const candles = ((o.data?.attributes?.ohlcv_list ?? []) as number[][])
+      .map(([ts, op, hi, lo, cl, vol]) => ({ t: ts! * 1000, o: op!, h: hi!, l: lo!, c: cl!, v: vol! }))
+      .sort((x, y) => x.t - y.t);
+    const trades = ((t.data ?? []) as Trade[]).slice(0, 300).map(({ attributes: x }) => {
+      // "kind" is from the pool's base token; flip it when our token is the quote side
+      const kind = base ? x.kind : x.kind === 'buy' ? 'sell' : 'buy';
+      const amount = Number(kind === 'buy' ? x.to_token_amount : x.from_token_amount);
+      const quoteAmount = Number(kind === 'buy' ? x.from_token_amount : x.to_token_amount);
+      return { ts: x.block_timestamp, tx: x.tx_hash, wallet: x.tx_from_address, kind, usd: Number(x.volume_in_usd), amount, quoteAmount, price: Number(kind === 'buy' ? x.price_to_in_usd : x.price_from_in_usd) };
+    });
+    const quote = String(pool.attributes.name ?? '').split(' / ')[base ? 1 : 0] ?? '';
+    return NextResponse.json({ data: { pool: id, name: pool.attributes.name, quote, candles, trades } }, { headers: { 'cache-control': 'no-store' } });
+  } catch {
+    return fail(503, 'MARKET_UNAVAILABLE', 'live market data is not reachable right now');
+  }
+}

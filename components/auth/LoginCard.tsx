@@ -1,0 +1,141 @@
+'use client';
+import { useState } from 'react';
+import Link from 'next/link';
+import { BookOpen, Fingerprint, KeyRound, Loader2, Lock, Mail, ScrollText, Wallet } from 'lucide-react';
+import { Mark } from '../Logo';
+import { docsHref, siteHref } from '@/lib/site-data';
+import { ethereum, requestAccount } from '@/lib/wallet';
+
+type Signed = { message: string; signature: string };
+type Step = 'start' | 'invite' | 'busy';
+
+/** EIP-4361 message, built by hand so nothing heavy ships to the browser. The server parses and checks it. */
+function siweMessage(address: string, nonce: string, chainId: number) {
+  const now = new Date();
+  const exp = new Date(now.getTime() + 10 * 60_000);
+  return [
+    `${location.host} wants you to sign in with your Ethereum account:`,
+    address,
+    '',
+    'Sign in to the Quarn dashboard. This signature costs no gas and approves nothing.',
+    '',
+    `URI: ${location.origin}`,
+    'Version: 1',
+    `Chain ID: ${chainId}`,
+    `Nonce: ${nonce}`,
+    `Issued At: ${now.toISOString()}`,
+    `Expiration Time: ${exp.toISOString()}`,
+  ].join('\n');
+}
+
+const ERR: Record<string, string> = {
+  INVITE_INVALID: 'That invite code is not valid, or it has been used up.',
+  NONCE_INVALID: 'This sign-in request expired. Try again.',
+  EXPIRED: 'This sign-in request expired. Try again.',
+  SIGNATURE_INVALID: 'The signature did not match the wallet address.',
+  WRONG_DOMAIN: 'This sign-in was made for another site.',
+  API_UNAVAILABLE: 'The Quarn API is not reachable right now. Try again in a minute.',
+};
+
+/**
+ * Wallet sign-in (Sign-In with Ethereum). The dashboard is invite-only: a new wallet needs a code,
+ * a wallet that already has an account signs in without one.
+ */
+export default function LoginCard() {
+  const [step, setStep] = useState<Step>('start');
+  const [invite, setInvite] = useState('');
+  const [signed, setSigned] = useState<Signed | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [soon, setSoon] = useState<string | null>(null);
+
+  async function submit(s: Signed, code?: string) {
+    const r = await fetch('/api/quarn/auth/verify', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...s, ...(code ? { invite: code } : {}) }) });
+    const j = (await r.json().catch(() => ({}))) as { error?: { code: string; message: string } };
+    if (r.ok) { location.assign('/app'); return; }
+    const c = j.error?.code ?? 'API_UNAVAILABLE';
+    if (c === 'INVITE_REQUIRED') { setSigned(s); setStep('invite'); return; }
+    // the server spent this signature's nonce, so the next try signs again
+    if (c === 'INVITE_INVALID') { setSigned(null); setStep('invite'); setError(ERR[c]); return; }
+    if ((c === 'NONCE_INVALID' || c === 'EXPIRED') && code) { setSigned(null); await signIn(code); return; }
+    setSigned(null); setStep('start'); setError(ERR[c] ?? j.error?.message ?? 'Sign-in failed. Try again.');
+  }
+
+  async function signIn(code?: string) {
+    setError(null); setSoon(null);
+    if (!ethereum()) { setError('No wallet found in this browser. Install a wallet extension such as Rabby or MetaMask, then reload.'); return; }
+    setStep('busy');
+    try {
+      const address = await requestAccount();
+      const n = await fetch('/api/quarn/auth/nonce', { cache: 'no-store' });
+      const nj = (await n.json()) as { data?: { nonce: string; chainId: number }; error?: { code: string } };
+      if (!nj.data) throw Object.assign(new Error(), { code: nj.error?.code ?? 'API_UNAVAILABLE' });
+      const message = siweMessage(address, nj.data.nonce, nj.data.chainId);
+      const signature = (await ethereum()!.request({ method: 'personal_sign', params: [message, address] })) as string;
+      await submit({ message, signature }, code);
+    } catch (e) {
+      const err = e as { code?: number | string; message?: string };
+      setStep(code ? 'invite' : 'start');
+      setError(err.code === 4001 ? 'You declined in your wallet. Nothing was signed.' : ERR[String(err.code)] ?? 'Sign-in failed. Try again.');
+    }
+  }
+
+  async function useInvite(e: React.FormEvent) {
+    e.preventDefault();
+    const code = invite.trim().toUpperCase();
+    if (!/^QRN-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(code)) { setError('Invite codes look like QRN-XXXX-XXXX.'); return; }
+    setError(null);
+    // the first signature is still usable while its nonce is unspent; otherwise sign again
+    if (signed) { setStep('busy'); await submit(signed, code).catch(() => { setStep('invite'); setError(ERR.API_UNAVAILABLE); }); }
+    else await signIn(code);
+  }
+
+  const busy = step === 'busy';
+  return (
+    <div className="auth">
+      <Link href={siteHref('/')} className="auth-mark" aria-label="Quarn home"><Mark size={40} priority /></Link>
+
+      {step === 'invite' ? (
+        <form className="auth-notice" onSubmit={useInvite}>
+          <div>
+            <h1 className="auth-h">Enter your invite code</h1>
+            <p className="auth-sub">The dashboard is invite-only for now. Your code is used once, for this wallet.</p>
+          </div>
+          <label className="auth-field">
+            <span className="sr-only">Invite code</span>
+            <KeyRound aria-hidden />
+            <input value={invite} onChange={(e) => setInvite(e.target.value)} placeholder="QRN-XXXX-XXXX" autoComplete="off" spellCheck={false} autoFocus maxLength={13} aria-invalid={Boolean(error)} aria-describedby={error ? 'auth-err' : undefined} />
+          </label>
+          <button type="submit" className="auth-btn primary" disabled={busy}>Continue</button>
+          <button type="button" className="auth-link" onClick={() => { setStep('start'); setSigned(null); setError(null); }}>Use another wallet</button>
+        </form>
+      ) : (
+        <>
+          <div>
+            <h1 className="auth-h">Log in to Quarn</h1>
+            <p className="auth-sub">Sign in with your wallet. New here? You&rsquo;ll need an invite code.</p>
+          </div>
+          <div className="auth-stack">
+            <button type="button" className="auth-btn primary" onClick={() => signIn()} disabled={busy} aria-busy={busy}>
+              {busy ? <Loader2 className="auth-spin" aria-hidden /> : <Wallet aria-hidden />}{busy ? 'Check your wallet…' : 'Continue with a Wallet'}
+            </button>
+            <p className="auth-or"><span>or</span></p>
+            <button type="button" className="auth-btn" onClick={() => setSoon('Email sign-in')} disabled={busy}><Mail aria-hidden />Continue with Email<span className="auth-soon">Soon</span></button>
+            <button type="button" className="auth-btn" onClick={() => setSoon('Passkeys')} disabled={busy}><Fingerprint aria-hidden />Continue with Passkey<span className="auth-soon">Soon</span></button>
+          </div>
+          {soon && <p className="auth-sub" role="status">{soon} isn&rsquo;t available yet. Use a wallet for now.</p>}
+          <p className="auth-switch">Have an invite code? <button type="button" onClick={() => { setError(null); setStep('invite'); }}>Enter it</button></p>
+        </>
+      )}
+
+      {error && <p id="auth-err" className="auth-err" role="alert">{error}</p>}
+
+      <p className="auth-trust"><Lock aria-hidden />Signing in costs no gas and approves nothing</p>
+      <nav className="auth-foot" aria-label="Quarn links">
+        <Link href={docsHref('')} aria-label="Documentation"><BookOpen aria-hidden /></Link>
+        <Link href={siteHref('/changelog')} aria-label="Changelog"><ScrollText aria-hidden /></Link>
+        <Link href={siteHref('/terms')}>Terms</Link>
+        <Link href={siteHref('/privacy')}>Privacy</Link>
+      </nav>
+    </div>
+  );
+}

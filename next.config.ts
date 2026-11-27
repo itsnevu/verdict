@@ -9,7 +9,7 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
-  transpilePackages: ['three'],
+  serverExternalPackages: ['better-sqlite3'],
   async headers() {
     return [{ source: '/:path*', headers: securityHeaders }];
   },

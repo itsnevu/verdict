@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server';
 
-const API = process.env.VERDICT_API_URL ?? 'http://127.0.0.1:8080';
+const API = process.env.QUARN_API_URL ?? 'http://127.0.0.1:8080';
 
-/** Latest verdicts for the live strip. Empty list when the API is down. */
+/** Latest ratings for the live strip. Empty list when the API is down. */
 export async function GET() {
   try {
     const r = await fetch(`${API}/v1/tokens?limit=12`, { headers: { 'x-agent-id': 'landing-strip' }, signal: AbortSignal.timeout(8_000), cache: 'no-store' });
