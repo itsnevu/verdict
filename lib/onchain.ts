@@ -3,11 +3,22 @@ import { rawCall as queued } from './rpc/proxy'
 // The open chart is 1-2 calls per view: go straight to the primary RPC (large log ranges in <1 s)
 // instead of waiting behind the indexer in the shared 70/min queue. The queue stays the fallback.
 const PRIMARY = process.env.ELYSIUM_RPC_URL || 'https://rpc.elysium.kinetiq.xyz'
+// a node refusing the size of the request (too many logs, or a range cap such as publicnode's 50 000 blocks):
+// only these shrink the range; anything else (429, timeouts) is transient and is retried as is
+const RANGE_ERR = /limit exceeded|too many (results|logs)|exceed(ed|s)? maximum block range|block range|range is too large|max range|response size|query returned more than/i
+class SizeError extends Error {}
 async function rawCall(method: string, params: unknown[], lane: 'user' | 'bg'): Promise<any> {
   try {
     const r = await fetch(PRIMARY, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }), signal: AbortSignal.timeout(8000) })
-    if (r.ok) { const j = (await r.json()) as { result?: unknown; error?: { message?: string } }; if (j.result !== undefined) return j.result; if (j.error && !/rate|limit|too many|capacity/i.test(j.error.message ?? '')) throw new Error(j.error.message) }
-  } catch (e) { if (!/abort|fetch|rate|limit/i.test((e as Error).message)) throw e }
+    if (r.ok) {
+      const j = (await r.json()) as { result?: unknown; error?: { message?: string } }
+      if (j.result !== undefined) return j.result
+      const msg = j.error?.message ?? ''
+      // too big a request: tell the caller at once so it splits the range (the queue would only fail the same way)
+      if (RANGE_ERR.test(msg)) throw new SizeError(msg)
+      if (j.error && !/rate|limit|too many|capacity/i.test(msg)) throw new Error(msg)
+    }
+  } catch (e) { if (e instanceof SizeError || !/abort|fetch|rate|limit/i.test((e as Error).message)) throw e }
   return queued(method, params, lane)
 }
 
@@ -67,14 +78,21 @@ async function logsOnce(pool: string, a: number, b: number): Promise<Swap[]> {
   return raw.map((l) => ({ block: Number(l.blockNumber), ts: Number(l.blockTimestamp ?? 0), tx: String(l.transactionHash), a0: k * int256(word(l.data, 0)), a1: k * int256(word(l.data, 1)), sqrt: word(l.data, 2) }))
 }
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
 /** Swaps in [from, to]: chunks of the span known to work for this pool, in order, halving a chunk that overflows. */
 async function logs(pool: string, from: number, to: number): Promise<Swap[]> {
   const span = Math.min(spans.get(pool) ?? to - from + 1, to - from + 1)
-  const one = async (a: number, b: number): Promise<Swap[]> => {
+  const one = async (a: number, b: number, tries = 0): Promise<Swap[]> => {
     try {
-      const r = await logsOnce(pool, a, b)
-      return r
+      return await logsOnce(pool, a, b)
     } catch (e) {
+      if (!RANGE_ERR.test((e as Error).message ?? '')) {
+        // rate limited or a blip: same range again after a pause, a few times
+        if (tries >= 3) throw e
+        await sleep(700 * (tries + 1))
+        return one(a, b, tries + 1)
+      }
       if (b - a + 1 <= 5_000) throw e
       const half = Math.floor((b - a + 1) / 2)
       spans.set(pool, Math.min(spans.get(pool) ?? Infinity, half))
@@ -92,18 +110,31 @@ async function logs(pool: string, from: number, to: number): Promise<Swap[]> {
 /** ~1 hour of blocks: what a cold chart fetches before answering; the rest is filled in behind it. */
 const QUICK_SPAN = 30_000
 
+/** one backfill step: small enough for any RPC's range cap and quick to answer */
+const FILL_SPAN = 50_000
+
 /**
- * Fills a pool's cached swaps back to block `want` in the background, one chunk at a time (the primary RPC answers
- * parallel getLogs with 429); one fill per pool.
+ * Fills a pool's cached swaps back to block `want` in the background, newest first, one 50 000-block step at a time
+ * with a short pause between steps (the primary RPC answers bursts and parallel getLogs with 429). Every step that
+ * lands is kept, so the chart's history grows step by step even if a later step fails; one fill per pool.
  */
 function backfill(pool: string, want: number) {
   const c = cache.get(pool)
   if (!c || c.from <= want || filling.has(pool)) return
   filling.add(pool)
-  const end = c.from - 1
-  logs(pool, want, end)
-    .then((older) => { const e = cache.get(pool); if (e && e.from === end + 1) { e.swaps = older.concat(e.swaps); e.from = want } })
-    .catch(() => { /* the next request tries again */ })
+  ;(async () => {
+    for (let to = c.from - 1; to >= want;) {
+      const from = Math.max(want, to - FILL_SPAN + 1)
+      const older = await logs(pool, from, to)
+      const e = cache.get(pool)
+      if (!e || e.from !== to + 1) return // the entry was replaced meanwhile
+      e.swaps = older.concat(e.swaps)
+      e.from = from
+      to = from - 1
+      await sleep(250)
+    }
+  })()
+    .catch(() => { /* kept what landed; the next request continues from there */ })
     .finally(() => filling.delete(pool))
 }
 

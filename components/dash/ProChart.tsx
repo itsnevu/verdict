@@ -1,6 +1,7 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createChart, CrosshairMode, PriceScaleMode, type IChartApi, type ISeriesApi, type Logical, type UTCTimestamp } from 'lightweight-charts';
+import { fitBars, localTick, localTime } from './chartTime';
 import {
   Camera, ChartCandlestick, ChartLine, Crosshair, Eye, EyeOff, Lock, LockOpen, Magnet, Maximize2, Minimize2, Minus,
   MoveRight, MoveUpRight, Ruler, Square, Trash2, Type, GripVertical,
@@ -130,11 +131,12 @@ export default function ProChart({ chain, pool, token, sym, quote, quoteAddr, qu
       layout: { background: { color: 'transparent' }, textColor: 'rgba(255,255,255,.6)', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: 10 },
       grid: { vertLines: { color: 'rgba(255,255,255,.04)' }, horzLines: { color: 'rgba(255,255,255,.05)' } },
       rightPriceScale: { borderColor: 'rgba(255,255,255,.08)', minimumWidth: 70, scaleMargins: { top: 0.08, bottom: 0.22 } },
-      timeScale: { borderColor: 'rgba(255,255,255,.08)', timeVisible: true, secondsVisible: false, rightOffset: 8 },
+      // axis ticks and the crosshair label in the viewer's own time zone, the same one the clock shows
+      timeScale: { borderColor: 'rgba(255,255,255,.08)', timeVisible: true, secondsVisible: false, rightOffset: 8, tickMarkFormatter: localTick },
       crosshair: { mode: CrosshairMode.Normal },
       handleScale: { axisPressedMouseMove: { price: true, time: true }, mouseWheel: true, pinch: true },
       handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: true },
-      localization: { priceFormatter: (p: number) => f(p) },
+      localization: { priceFormatter: (p: number) => f(p), timeFormatter: localTime },
     });
     chart.current = c;
     const bump = () => redraw((n) => n + 1);
@@ -223,14 +225,23 @@ export default function ProChart({ chain, pool, token, sym, quote, quoteAddr, qu
       setSrc({ source: b.source ?? '—', degraded: Boolean(b.degraded) });
       setStatus('');
       renderRef.current();
-      if (fit) chart.current?.timeScale().fitContent();
+      if (fit) fitBars(chart.current, cs.length);
       return true;
     };
     let shown = false;
     if (onChain) {
-      // chain answers in well under a second; GeckoTerminal is only a fallback here
-      shown = paint(await fromChain);
-      if (!shown) { const [cached, routed] = await Promise.all([fromCache, fromRouter]); shown = paint(routed) || paint(cached); }
+      // chain answers in well under a second; GeckoTerminal is only a fallback here. A pool read for the first time
+      // answers with its last hour only (the rest fills in on the server), so while the chain has few bars the source
+      // with the longer history is shown instead; the chain takes over once it is complete
+      const ch = await fromChain;
+      const n = ch.candles?.length ?? 0;
+      if (n >= 40 || !data.current.length) shown = paint(ch);
+      if (n < 40) {
+        const [cached, routed] = await Promise.all([fromCache, fromRouter]);
+        const longer = [routed, cached].filter((b) => (b.candles?.length ?? 0) > Math.max(n, 1)).sort((a, b) => (b.candles!.length - a.candles!.length))[0];
+        if (longer) shown = paint(longer) || shown;
+        else if (!shown) shown = paint(ch);
+      }
     } else {
       shown = paint(await Promise.race([fromCache, fromRouter]));
       const [cached, routed] = await Promise.all([fromCache, fromRouter]);
@@ -538,7 +549,7 @@ export default function ProChart({ chain, pool, token, sym, quote, quoteAddr, qu
         <div className="pc-grp pc-txt">
           <button type="button" className={mode === 'pct' ? 'on' : ''} onClick={() => setMode((m) => (m === 'pct' ? 'normal' : 'pct'))}>%</button>
           <button type="button" className={mode === 'log' ? 'on' : ''} onClick={() => setMode((m) => (m === 'log' ? 'normal' : 'log'))}>log</button>
-          <button type="button" className={mode === 'normal' ? 'on' : ''} onClick={() => { setMode('normal'); chart.current?.timeScale().fitContent(); chart.current?.priceScale('right').applyOptions({ autoScale: true }); }}>auto</button>
+          <button type="button" className={mode === 'normal' ? 'on' : ''} onClick={() => { setMode('normal'); fitBars(chart.current, data.current.length); chart.current?.priceScale('right').applyOptions({ autoScale: true }); }}>auto</button>
         </div>
       </div>
     </div>

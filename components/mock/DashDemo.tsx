@@ -3,6 +3,7 @@ import '../../app/dash.css';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Image from 'next/image';
 import { createChart, type IChartApi } from 'lightweight-charts';
+import { fitBars, localTick, localTime } from '../dash/chartTime';
 import {
   ArrowUpRight, ChartCandlestick, ChartLine, Crosshair, Eye, Gauge, KeyRound, BookOpen, Lock, Magnet, Minus,
   MoveRight, Plus, RefreshCw, Ruler, Search, Square, Trash2, TrendingUp, Type, Bell,
@@ -46,7 +47,9 @@ function DemoChart({ candles }: { candles: Candle[] }) {
       layout: { background: { color: 'transparent' }, textColor: '#8A8FA0', fontSize: 10 },
       grid: { vertLines: { color: 'rgba(255,255,255,.035)' }, horzLines: { color: 'rgba(255,255,255,.035)' } },
       rightPriceScale: { borderColor: 'rgba(255,255,255,.08)' },
-      timeScale: { borderColor: 'rgba(255,255,255,.08)', timeVisible: true, secondsVisible: false },
+      // the visitor's own time zone, like the dashboard chart
+      timeScale: { borderColor: 'rgba(255,255,255,.08)', timeVisible: true, secondsVisible: false, tickMarkFormatter: localTick },
+      localization: { timeFormatter: localTime },
       crosshair: { mode: 0 },
       handleScroll: false, handleScale: false,
     });
@@ -55,7 +58,8 @@ function DemoChart({ candles }: { candles: Candle[] }) {
     const v = c.addHistogramSeries({ priceScaleId: '', priceFormat: { type: 'volume' } });
     c.priceScale('').applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
     v.setData(candles.map((k) => ({ time: k.t as never, value: k.v, color: k.c >= k.o ? 'rgba(47,227,172,.35)' : 'rgba(255,77,94,.35)' })));
-    c.timeScale().fitContent();
+    // a handful of bars keeps normal-width candles instead of stretching across the chart
+    fitBars(c, candles.length);
     chart.current = c;
     return () => { c.remove(); chart.current = null; };
   }, [candles]);
