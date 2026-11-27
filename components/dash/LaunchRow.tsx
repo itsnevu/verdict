@@ -40,7 +40,9 @@ export default function LaunchRow({ r, onPick, onFacts, noFacts }: { r: Row; onP
       fetch(`/api/quarn/market/${r.token}`).then((x) => x.json()).then((j: { data?: { image?: string | null } | null }) => { if (j.data?.image) setSrc(j.data.image); }).catch(() => {});
       return;
     }
+    // every source failed for now (IPFS gateways come and go): try the chain again after the server's 2-minute miss cache
     setSrc(null);
+    if (r.image) setTimeout(() => { setTries(0); setSrc(`${r.image}${r.image!.includes('?') ? '&' : '?'}retry=${Date.now()}`); }, 150_000);
   };
   // BasedBot-style facts, loaded per row from the chain (cached server-side)
   const [facts, setFacts] = useState<Facts | null>(null);
