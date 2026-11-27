@@ -14,7 +14,8 @@ rm -rf data && ln -sfn "$SHARED/data" data
 
 echo "→ site: install + build"
 set -a; . "$SHARED/site.env"; set +a
-npm ci --no-audit --no-fund --loglevel=error
+# NODE_ENV=production is set above: still install devDependencies, the build needs them (tailwind, typescript)
+npm ci --include=dev --no-audit --no-fund --loglevel=error
 npm run build
 
 if [ "$WHAT" != "site" ]; then
