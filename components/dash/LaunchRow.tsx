@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, ChefHat, Copy, Crosshair, Crown, Globe, Plus, Send, Users } from 'lucide-react';
 import QuickCheck from './QuickCheck';
+import { padTokenUrl } from '@/lib/padlinks';
 import LinkHover, { previewable } from './LinkHover';
 
 export type Pad = { name: string; short: string; color: string; icon: string | null };
@@ -148,11 +149,15 @@ export default function LaunchRow({ r, onPick, onFacts, noFacts }: { r: Row; onP
     <li ref={rowRef} className="lr" onClick={onPick} onKeyDown={(e) => { if (e.key === 'Enter') onPick(); }} tabIndex={0} role="button" aria-label={`Open ${r.symbol}`}>
       <span className="lr-av" style={!broken ? undefined : { background: grad(r.token) }}>
         {!broken ? <img src={src!} alt="" onError={onImgError} /> : r.symbol.slice(0, 2)}
-        {r.pad && (
-          <span className="lr-pad" title={`Launched on ${r.pad.name}`} style={{ background: r.pad.icon ? '#0E0F14' : r.pad.color }}>
-            {r.pad.icon ? <img src={r.pad.icon} alt="" /> : r.pad.short}
-          </span>
-        )}
+        {r.pad && (() => {
+          // the launchpad badge opens this token's page on that launchpad
+          const href = padTokenUrl(r.pad.name, r.token);
+          const inner = r.pad.icon ? <img src={r.pad.icon} alt="" /> : r.pad.short;
+          const style = { background: r.pad.icon ? '#0E0F14' : r.pad.color };
+          return href
+            ? <a className="lr-pad lr-pad-link" href={href} target="_blank" rel="noreferrer" style={style} title={`Open ${r.symbol} on ${r.pad.name}`} aria-label={`Open ${r.symbol} on ${r.pad.name}`} onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>{inner}</a>
+            : <span className="lr-pad" title={`Launched on ${r.pad.name}`} style={style}>{inner}</span>;
+        })()}
       </span>
       <span className="lr-main">
         <span className="lr-top">

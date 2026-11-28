@@ -1156,3 +1156,7 @@ code, pre, kbd, samp, .codeblock, .code { font-family: var(--font-mono), "IBM Pl
 .db-padstack { display: inline-flex; flex: none; }
 .db-padstack > span { display: inline-flex; margin-left: -4px; border-radius: 50%; box-shadow: 0 0 0 2px var(--bg-elevated, #14151B); }
 .db-padstack > span:first-child { margin-left: 0; }
+
+/* launchpad badge on a token logo: a link to the token's page on that launchpad */
+.lr-pad-link, .av-pad-link { cursor: pointer; text-decoration: none; transition: transform .12s, box-shadow .12s; }
+.lr-pad-link:hover, .lr-pad-link:focus-visible, .av-pad-link:hover, .av-pad-link:focus-visible { transform: scale(1.18); box-shadow: 0 0 0 2px var(--accent); outline: none; z-index: 2; }

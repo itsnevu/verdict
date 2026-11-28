@@ -10,6 +10,7 @@ import TokenPanel, { type MarketFull } from './TokenPanel';
 import { type Candle } from './PriceChart';
 import ProChart from './ProChart';
 import Leaders from './Leaders';
+import { padTokenUrl } from '@/lib/padlinks';
 import Resizer from './Resizer';
 import DeepChecks from './DeepChecks';
 import LaunchRow, { type Pad, type Facts } from './LaunchRow';
@@ -70,7 +71,7 @@ const rememberImages = (rows: { address?: string | null; token?: string | null; 
   for (const r of rows ?? []) { const a = (r.address ?? r.token)?.toLowerCase(); if (a && r.image) FEED_IMG.set(a, r.image); }
 };
 
-function Avatar({ m, addr, size = 22, pad }: { m?: Market | null; addr: string; size?: number; pad?: Pad | null }) {
+function Avatar({ m, addr, size = 22, pad, linkPad = false }: { m?: Market | null; addr: string; size?: number; pad?: Pad | null; linkPad?: boolean }) {
   // DexScreener first, then our own logos, then the launchpad's; a source that fails to load moves to the next
   const srcs = [m?.image, LOGOS[addr], FEED_IMG.get(addr.toLowerCase())].filter((x, i, a): x is string => !!x && a.indexOf(x) === i);
   const [failed, setFailed] = useState(0);
@@ -78,7 +79,14 @@ function Avatar({ m, addr, size = 22, pad }: { m?: Market | null; addr: string; 
   const broken = !src;
   const setBroken = (_: boolean) => setFailed((n) => n + 1);
   // eslint-disable-next-line @next/next/no-img-element
-  const badge = pad ? <span className="av-pad" title={`Launched on ${pad.name}`} style={{ background: pad.icon ? '#0E0F14' : pad.color }}>{pad.icon ? <img src={pad.icon} alt="" /> : pad.short}</span> : null;
+  // only where the avatar is not inside another button (the token header); a link inside a button is invalid
+  const padHref = pad && linkPad ? padTokenUrl(pad.name, addr) : null;
+  const badgeInner = pad ? (pad.icon ? <img src={pad.icon} alt="" /> : pad.short) : null;
+  const badgeStyle = pad ? { background: pad.icon ? '#0E0F14' : pad.color } : undefined;
+  // the launchpad badge opens this token's page on that launchpad
+  const badge = !pad ? null : padHref
+    ? <a className="av-pad av-pad-link" href={padHref} target="_blank" rel="noreferrer" style={badgeStyle} title={`Open on ${pad.name}`} aria-label={`Open this token on ${pad.name}`} onClick={(e) => e.stopPropagation()}>{badgeInner}</a>
+    : <span className="av-pad" title={`Launched on ${pad.name}`} style={badgeStyle}>{badgeInner}</span>;
   if (src && !broken) return <span className="av-wrap" style={{ width: size, height: size }}><img src={src} alt="" width={size} height={size} className="cm-av cm-av-img" style={{ width: size, height: size }} onError={() => setBroken(true)} />{badge}</span>;
   return <span className="av-wrap" style={{ width: size, height: size }}><span className="cm-av" style={{ width: size, height: size, background: gradOf(addr), color: '#fff', borderColor: 'transparent' }}>{(m?.symbol ?? '?').slice(0, 2)}</span>{badge}</span>;
 }
@@ -610,7 +618,7 @@ export default function Dashboard() {
         <Resizer root={rootRef} name="--right-w" axis="x" dir={-1} min={280} max={560} initial={360} label="Right sidebar width" className="db-rz-right" />
         <header className="cm-head db-head">
           <div className="cm-id">
-            <Avatar m={market} addr={sel} size={30} pad={pads[sel]} />
+            <Avatar m={market} addr={sel} size={30} pad={pads[sel]} linkPad />
             <span>
               <b>{sym}</b> {rating?.label && <Badge size="sm" tone={labelTone(rating.label)}>{rating.label}</Badge>}
               <small className="db-idl">
