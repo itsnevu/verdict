@@ -1,4 +1,5 @@
 import type { Know } from './launchpads'
+import { montraClaims } from './montrafees'
 
 /**
  * Token logos from Montra, the launchpad most new Elysium tokens come from. DexScreener and GeckoTerminal
@@ -64,6 +65,10 @@ export type Launch = {
    * a split, or a wallet the launcher named. Only from the launchpad's own data; null when it publishes none (Boxa).
    */
   fees?: Fees | null
+  /** Montra only: the pool (fee claims are read per pool), the quote asset's USD price, and who the fees go to */
+  poolId?: string | null
+  quoteUsd?: number | null
+  feeTo?: Fees['to'] | null
 }
 /**
  * `usd`: what went to `to` so far. `totalUsd`: every trading fee the coin has collected, when the launchpad
@@ -85,6 +90,9 @@ export async function montraLaunches(): Promise<Launch[]> {
   const res = await fetch('https://montramarkets.xyz/', { headers: { 'user-agent': 'Mozilla/5.0 (compatible; quarn-dashboard)' }, signal: AbortSignal.timeout(10_000) })
   if (!res.ok) throw new Error(`montra ${res.status}`)
   const list = parseLaunches(await res.text())
+  // what creators, wallets and splitters actually received: Montra's data has no total for them, the chain does
+  const claims = await montraClaims(list.map((l) => l.poolId ?? '').filter(Boolean))
+  for (const l of list) l.fees = withClaims(l, claims)
   g2.__launches = { at: Date.now(), list }
   return list
 }
@@ -99,6 +107,14 @@ export function montraFees(raw: string | null, quoteUsd: number | null, kind: st
   if (!raw || !/^\d+$/.test(raw) || quoteUsd === null || !Number.isFinite(quoteUsd)) return null
   if (MONTRA_TO[kind ?? ''] !== 'holders') return null
   return { usd: (Number(raw) / 1e18) * quoteUsd, to: 'holders' }
+}
+
+/** Pure: fees for one launch from the on-chain claims (claimed so far, valued at the quote's USD price on the record). */
+export function withClaims(l: Launch, claims: Map<string, bigint>): Fees | null {
+  if (!l.feeTo || l.feeTo === 'holders') return l.fees ?? null // holder rewards are already totalled by Montra
+  const raw = l.poolId ? claims.get(l.poolId.toLowerCase()) : undefined
+  if (raw === undefined || l.quoteUsd == null || !Number.isFinite(l.quoteUsd)) return l.fees ?? null
+  return { usd: (Number(raw) / 1e18) * l.quoteUsd, to: l.feeTo }
 }
 
 /** Pure: every launch record (with its graduation stage) found in Montra's page data. */
@@ -126,6 +142,9 @@ export function parseLaunches(page: string): Launch[] {
       taxPct: num('totalFeePips') === null ? null : Math.round(num('totalFeePips')! / 100) / 100,
       curve: true,
       fees: montraFees(str('rewardsReceived'), num('usd'), str('recipientKind')),
+      poolId: str('poolId')?.toLowerCase() ?? null,
+      quoteUsd: num('usd'),
+      feeTo: MONTRA_TO[str('recipientKind') ?? ''] ?? null,
     })
   }
   return [...out.values()]
