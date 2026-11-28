@@ -16,10 +16,12 @@
   },
   "dependencies": {
     "better-sqlite3": "^13.2.0",
+    "jsqr": "1.4.0",
     "lightweight-charts": "^4.2.0",
     "lucide-react": "0.474.0",
     "next": "15.5.29",
     "pg": "^8.13.1",
+    "qrcode-generator": "2.0.4",
     "react": "19.0.9",
     "react-dom": "19.0.9",
     "viem": "^2.58.8"

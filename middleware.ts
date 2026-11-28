@@ -1,8 +1,9 @@
 import { NextResponse, type NextRequest } from 'next/server'
 
-// API routes open without a session: login itself, and what the public landing page shows
+// API routes open without a session: login itself (wallet sign-in, and a phone redeeming a code its computer
+// approved), and what the public landing page shows. Starting, approving and listing phone sign-ins need a session.
 const PUBLIC = [
-  /^\/api\/auth\//, /^\/api\/quarn\/auth\//,
+  /^\/api\/quarn\/auth\/(nonce|verify|logout|pair)$/,
   /^\/api\/quarn\/prices/, /^\/api\/quarn\/launches/, /^\/api\/quarn\/demo$/,
   /^\/api\/quarn\/(market|scan|tokens|tool|img)(\/|$|\?)/,
 ]
@@ -57,8 +58,8 @@ export async function middleware(req: NextRequest) {
   const sub = host.split('.')[0]
   const isDash = pathname === '/app' || pathname.startsWith('/app/')
 
-  // login and the dashboard live only on app.*: quarn.xyz/login → app.quarn.xyz/login (same for docs.* and previews)
-  if (sub !== 'app' && (pathname === '/login' || isDash) && !/^\d+\.\d+\.\d+\.\d+$/.test(host)) {
+  // login, phone sign-in and the dashboard live only on app.*: quarn.xyz/login → app.quarn.xyz/login (same for docs.* and previews)
+  if (sub !== 'app' && (pathname === '/login' || pathname === '/pair' || isDash) && !/^\d+\.\d+\.\d+\.\d+$/.test(host)) {
     const full = req.headers.get('host') ?? ''
     const base = sub === 'docs' ? full.slice('docs.'.length) : full
     const proto = req.headers.get('x-forwarded-proto') ?? req.nextUrl.protocol.replace(':', '')
@@ -91,6 +92,6 @@ export const config = {
   matcher: [
     '/api/quarn/:path*', '/api/internal/:path*',
     // pages only: never static files, images, other API routes or Next internals
-    '/((?!_next/|api/|brand/|tokens/|icon\\.png|apple-icon\\.png|opengraph-image|favicon\\.ico).*)',
+    '/((?!_next/|api/|brand/|tokens/|pwa/|icon\\.png|apple-icon\\.png|opengraph-image|favicon\\.ico|manifest\\.webmanifest|sw\\.js).*)',
   ],
 }

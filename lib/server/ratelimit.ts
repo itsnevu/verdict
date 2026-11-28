@@ -1,6 +1,7 @@
-type Bucket = 'read' | 'chain' | 'tool' | 'heavy'
+type Bucket = 'read' | 'chain' | 'tool' | 'heavy' | 'pair' | 'pairpoll'
 
-const LIMITS: Record<Bucket, number> = { read: 30, chain: 120, tool: 60, heavy: 20 }
+// pair: claiming or redeeming a phone sign-in code, per IP; pairpoll: the phone asking whether it was approved (every 2 s)
+const LIMITS: Record<Bucket, number> = { read: 30, chain: 120, tool: 60, heavy: 20, pair: 10, pairpoll: 60 }
 
 const g = globalThis as any
 if (!g.__rl) g.__rl = new Map<string, number[]>()

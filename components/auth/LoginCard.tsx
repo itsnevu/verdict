@@ -1,7 +1,7 @@
 'use client';
 import { useState } from 'react';
 import Link from 'next/link';
-import { BookOpen, Fingerprint, KeyRound, Loader2, Lock, Mail, ScrollText, Wallet } from 'lucide-react';
+import { BookOpen, Fingerprint, KeyRound, Loader2, Lock, Mail, ScanLine, ScrollText, Wallet } from 'lucide-react';
 import { Mark } from '../Logo';
 import { docsHref, siteHref } from '@/lib/site-data';
 import { ethereum, requestAccount } from '@/lib/wallet';
@@ -119,6 +119,8 @@ export default function LoginCard() {
               {busy ? <Loader2 className="auth-spin" aria-hidden /> : <Wallet aria-hidden />}{busy ? 'Check your wallet…' : 'Continue with a Wallet'}
             </button>
             <p className="auth-or"><span>or</span></p>
+            {/* a phone without a wallet: scan the code a signed-in computer shows (Sign in on phone) */}
+            <Link href="/pair" className="auth-btn"><ScanLine aria-hidden />Scan a code from your computer</Link>
             <button type="button" className="auth-btn" onClick={() => setSoon('Email sign-in')} disabled={busy}><Mail aria-hidden />Continue with Email<span className="auth-soon">Soon</span></button>
             <button type="button" className="auth-btn" onClick={() => setSoon('Passkeys')} disabled={busy}><Fingerprint aria-hidden />Continue with Passkey<span className="auth-soon">Soon</span></button>
           </div>

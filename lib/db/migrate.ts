@@ -51,6 +51,11 @@ CREATE INDEX IF NOT EXISTS installs_ts ON installs (ts);
 CREATE TABLE IF NOT EXISTS sessions (
   id TEXT PRIMARY KEY, wallet TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL
 );
+-- signing a phone in from a signed-in computer (QR). Only hashes of the QR code and of the phone's claim secret are kept.
+CREATE TABLE IF NOT EXISTS pairings (
+  id TEXT PRIMARY KEY, code_hash TEXT NOT NULL UNIQUE, wallet TEXT NOT NULL, desktop_sid TEXT NOT NULL,
+  status TEXT NOT NULL, claim_hash TEXT UNIQUE, device TEXT, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL
+);
 `
 
 function addColumn(table: string, col: string, type: string) {
@@ -79,4 +84,8 @@ export function migrate() {
   addColumn('swaps', 'trader', 'TEXT')
   db.exec('CREATE INDEX IF NOT EXISTS swaps_trader_ts ON swaps (trader, ts)')
   db.exec('CREATE INDEX IF NOT EXISTS swaps_untraded ON swaps (block) WHERE trader IS NULL')
+  // a phone signed in from a computer: its label ("iPhone · Safari") and the ref of its own API session (to revoke it)
+  addColumn('sessions', 'device', 'TEXT')
+  addColumn('sessions', 'api_ref', 'TEXT')
+  db.exec('CREATE INDEX IF NOT EXISTS sessions_wallet ON sessions (wallet)')
 }

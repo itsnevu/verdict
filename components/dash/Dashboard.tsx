@@ -15,6 +15,7 @@ import Resizer from './Resizer';
 import DeepChecks from './DeepChecks';
 import LaunchRow, { type Pad, type Facts } from './LaunchRow';
 import ChainPicker, { LIVE_CHAINS } from './ChainPicker';
+import PhoneSignIn from './PhoneSignIn';
 import ScoreChart, { type Point } from './ScoreChart';
 import { ago, q, readLocal, signOut, tool, untilReset, usd, writeLocal } from './api';
 import { EXPLORER, sendPrepared, short } from '@/lib/wallet';
@@ -609,6 +610,7 @@ export default function Dashboard() {
               </div>
             );
           })()}
+          <PhoneSignIn wallet={me} />
           <button type="button" className="db-out" onClick={signOut}><LogOut aria-hidden /> Log out</button>
         </div>
       </aside>
