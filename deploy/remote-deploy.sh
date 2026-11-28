@@ -126,11 +126,15 @@ seed_pools() {
 smoke_site() {
   local logf="/tmp/quarn-smoke.log"
   log "site: test the new build on 127.0.0.1:$SMOKE_PORT before switching"
-  as_app bash -c "set -a; . '$SHARED/site.env'; set +a; export NODE_ENV=production QUARN_BACKGROUND=0 QUARN_WARMER=0; cd '$ROOT/builds/$SHA' && exec node node_modules/next/dist/bin/next start -p $SMOKE_PORT -H 127.0.0.1" >"$logf" 2>&1 &
+  # 9>&-: the smoke server must not inherit the deploy lock (a leftover would block every later deploy)
+  as_app bash -c "set -a; . '$SHARED/site.env'; set +a; export NODE_ENV=production QUARN_BACKGROUND=0 QUARN_WARMER=0; cd '$ROOT/builds/$SHA' && exec node node_modules/next/dist/bin/next start -p $SMOKE_PORT -H 127.0.0.1" >"$logf" 2>&1 9>&- &
   local pid=$! ok=0
   wait_ok "http://127.0.0.1:$SMOKE_PORT/" 90 || ok=1
   kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true
-  pkill -u "$APPUSER" -f "next start -p $SMOKE_PORT " 2>/dev/null || true
+  # Next renames itself to "next-server", so stop it by the port it holds, never by name (the live site is also next-server)
+  fuser -s -k -TERM -n tcp "$SMOKE_PORT" 2>/dev/null || true
+  sleep 1
+  fuser -s -k -KILL -n tcp "$SMOKE_PORT" 2>/dev/null || true
   if [ "$ok" != 0 ]; then tail -n 40 "$logf" >&2; die "site: the new build does not answer, deploy stopped (live site unchanged)"; fi
 }
 
@@ -149,7 +153,7 @@ switch_site() {
   fi
   echo "$SHA" >> "$ROOT/history-site"
   # warm the landing demo so the first visitor does not wait on a chain read
-  curl -s -o /dev/null --max-time 90 "http://127.0.0.1:$SITE_PORT/api/quarn/demo" &
+  curl -s -o /dev/null --max-time 90 "http://127.0.0.1:$SITE_PORT/api/quarn/demo" 9>&- &
 }
 
 # ---------- api (docker: api, worker, postgres, redis) ----------
