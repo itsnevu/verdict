@@ -48,8 +48,8 @@ export default function Keys() {
   return (
     <div className="kp">
       <header className="kp-top">
-        <Link href="/app" className="cm-logo"><Mark size={18} /> Quarn</Link>
-        <Link href="/app" className="kp-back"><ArrowLeft aria-hidden /> Dashboard</Link>
+        <Link href="/" className="cm-logo"><Mark size={18} /> Quarn</Link>
+        <Link href="/" className="kp-back"><ArrowLeft aria-hidden /> Dashboard</Link>
       </header>
       <main id="main" className="kp-main">
         <div>

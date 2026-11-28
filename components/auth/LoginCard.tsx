@@ -51,7 +51,7 @@ export default function LoginCard() {
   async function submit(s: Signed, code?: string) {
     const r = await fetch('/api/quarn/auth/verify', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...s, ...(code ? { invite: code } : {}) }) });
     const j = (await r.json().catch(() => ({}))) as { error?: { code: string; message: string } };
-    if (r.ok) { location.assign('/app'); return; }
+    if (r.ok) { location.assign('/'); return; }
     const c = j.error?.code ?? 'API_UNAVAILABLE';
     if (c === 'INVITE_REQUIRED') { setSigned(s); setStep('invite'); return; }
     // the server spent this signature's nonce, so the next try signs again

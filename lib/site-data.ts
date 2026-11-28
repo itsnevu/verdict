@@ -29,12 +29,14 @@ export const brand = {
 /**
  * Cross-domain links. Production: NEXT_PUBLIC_SITE_URL=https://quarn.xyz,
  * NEXT_PUBLIC_APP_URL=https://app.quarn.xyz, NEXT_PUBLIC_DOCS_URL=https://docs.quarn.xyz.
- * Unset (local dev) = same origin: /login and /docs.
+ * Unset: the real domains in a production build (so quarn.xyz's "Log in" goes straight to app.quarn.xyz/login, and
+ * links from app.* back to the site never land on the dashboard at app.quarn.xyz/), same origin in local dev.
  */
+const prod = process.env.NODE_ENV === 'production';
 export const urls = {
-  site: process.env.NEXT_PUBLIC_SITE_URL ?? '',
-  app: process.env.NEXT_PUBLIC_APP_URL ?? '',
-  docs: process.env.NEXT_PUBLIC_DOCS_URL ?? '',
+  site: process.env.NEXT_PUBLIC_SITE_URL ?? (prod ? 'https://quarn.xyz' : ''),
+  app: process.env.NEXT_PUBLIC_APP_URL ?? (prod ? 'https://app.quarn.xyz' : ''),
+  docs: process.env.NEXT_PUBLIC_DOCS_URL ?? (prod ? 'https://docs.quarn.xyz' : ''),
 };
 export const siteHref = (p = '/') => `${urls.site}${p}`;
 export const appHref = (p = '/login') => `${urls.app}${p}`;

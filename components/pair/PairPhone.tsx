@@ -63,7 +63,7 @@ export default function PairPhone() {
         setStep('signing');
         const r = await call({ op: 'redeem', claim: claim.current! }).catch(() => null);
         claim.current = null;
-        if (r?.ok) { setStep('done'); location.replace('/app'); }
+        if (r?.ok) { setStep('done'); location.replace('/'); }
         else { setErr(r?.message ?? 'No connection. Scan a new code.'); setStep('error'); }
         return;
       }

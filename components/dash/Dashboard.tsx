@@ -540,7 +540,7 @@ export default function Dashboard() {
         </div>
       )}
       <aside className="cm-side" aria-label="Watchlist and navigation">
-        <Link href="/app" className="cm-logo"><Mark size={18} /> Quarn</Link>
+        <Link href="/" className="cm-logo"><Mark size={18} /> Quarn</Link>
         <form onSubmit={addToken} className="db-add">
           <label className="cm-search">
             <span className="sr-only">Check a token address</span><Search size={13} className="db-search-ic" aria-hidden />
@@ -569,9 +569,9 @@ export default function Dashboard() {
         <ChainPicker side sel={chains} onChange={setChains} />
         <p className="cm-h">Menu</p>
         <nav className="cm-navl db-nav">
-          <Link href="/app" aria-current="page"><Gauge aria-hidden /> Overview</Link>
-          <Link href="/app/keys"><KeyRound aria-hidden /> API keys</Link>
-          {owner && <Link href="/app/usage"><BarChart3 aria-hidden /> Usage</Link>}
+          <Link href="/" aria-current="page"><Gauge aria-hidden /> Overview</Link>
+          <Link href="/keys"><KeyRound aria-hidden /> API keys</Link>
+          {owner && <Link href="/usage"><BarChart3 aria-hidden /> Usage</Link>}
           <a href={docsHref('')}><BookOpen aria-hidden /> Docs</a>
         </nav>
         <nav className="db-social" aria-label="Quarn community">
@@ -581,7 +581,7 @@ export default function Dashboard() {
             ? <a key={k} href={url} target="_blank" rel="noreferrer" aria-label={label} title={label}>{icon}</a>
             : <span key={k} className="off" title={`${label} link not set yet`} aria-label={`${label} (not set yet)`}>{icon}</span>)}
           <a href={docsHref('')} aria-label="Docs" title="Docs"><BookOpen aria-hidden /></a>
-          <Link href="/app/keys" aria-label="Settings" title="Settings"><Settings aria-hidden /></Link>
+          <Link href="/keys" aria-label="Settings" title="Settings"><Settings aria-hidden /></Link>
           <button type="button" onClick={signOut} aria-label="Log out" title="Log out"><LogOut aria-hidden /></button>
         </nav>
         <div className="cm-budget db-me">
@@ -948,7 +948,7 @@ export default function Dashboard() {
         </div>
         <div className="cm-box">
           <div className="cm-box-h"><span>Watch {sym}</span><Badge size="sm" tone="neutral">From your agent</Badge></div>
-          <p className="db-hint">Watches run in your agent with a key: <code>quarn_watch_token</code>. Create a key in <Link href="/app/keys">API keys</Link>.</p>
+          <p className="db-hint">Watches run in your agent with a key: <code>quarn_watch_token</code>. Create a key in <Link href="/keys">API keys</Link>.</p>
         </div>
       </aside>
 
@@ -964,7 +964,7 @@ export default function Dashboard() {
           ))}
         </span>
         <span className="db-block" title={`Elysium block ${block ?? ''} · chain ${brand.chainId}`}>#{block ? block.toLocaleString('en-US') : '…'}</span>
-        <span className="r"><a href={docsHref('')}>Documentation</a><Link href="/app/keys">API keys</Link><button type="button" className="db-bar-out" onClick={signOut}>Log out</button></span>
+        <span className="r"><a href={docsHref('')}>Documentation</a><Link href="/keys">API keys</Link><button type="button" className="db-bar-out" onClick={signOut}>Log out</button></span>
       </footer>
     </div>
   );

@@ -8,6 +8,8 @@ const PUBLIC = [
   /^\/api\/quarn\/(market|scan|tokens|tool|img)(\/|$|\?)/,
 ]
 const SESSION_COOKIE = 'qrn_sess'
+// dashboard pages besides the overview, at the root of app.* (files in app/(dash)/app/)
+const DASH_PAGES = new Set(['/keys', '/usage'])
 
 /**
  * Signed in = a qrn_sess cookie whose HMAC matches (same secret as lib/server/session.ts).
@@ -59,7 +61,9 @@ export async function middleware(req: NextRequest) {
   const isDash = pathname === '/app' || pathname.startsWith('/app/')
 
   // login, phone sign-in and the dashboard live only on app.*: quarn.xyz/login → app.quarn.xyz/login (same for docs.* and previews)
-  if (sub !== 'app' && (pathname === '/login' || pathname === '/pair' || isDash) && !/^\d+\.\d+\.\d+\.\d+$/.test(host)) {
+  // Not for localhost or an IP: app.*'s own rewrite to /app comes back through here as a request to localhost:3010,
+  // and redirecting that sent signed-in visitors to app.localhost:3010.
+  if (sub !== 'app' && (pathname === '/login' || pathname === '/pair' || isDash) && !/^(\d+\.\d+\.\d+\.\d+|localhost)$/.test(host)) {
     const full = req.headers.get('host') ?? ''
     const base = sub === 'docs' ? full.slice('docs.'.length) : full
     const proto = req.headers.get('x-forwarded-proto') ?? req.nextUrl.protocol.replace(':', '')
@@ -67,20 +71,25 @@ export async function middleware(req: NextRequest) {
   }
 
   const signedIn = await hasSession(req)
-  if (isDash && !signedIn) return NextResponse.redirect(new URL('/login', req.url))
+  // Redirects go to the address the visitor used (Host + X-Forwarded-Proto). Behind Caddy, req.url is the internal
+  // http://localhost:3010, so new URL(path, req.url) sent people to localhost.
+  const proto = req.headers.get('x-forwarded-proto') ?? req.nextUrl.protocol.replace(':', '')
+  const to = (path: string) => NextResponse.redirect(`${proto}://${req.headers.get('host') ?? host}${path}`)
 
   // An internal rewrite must keep the server's own origin. Behind Caddy, nextUrl takes https from X-Forwarded-Proto,
   // and a rewrite to https://localhost:3010 is then proxied as an outside URL over TLS to a plain-http server (500).
   const internal = (path: string) => { const u = req.nextUrl.clone(); u.pathname = path; u.protocol = 'http:'; return NextResponse.rewrite(u) }
 
   if (sub === 'app') {
-    if (pathname === '/') {
-      if (!signedIn) return NextResponse.redirect(new URL('/login', req.url))
-      return internal('/app')
-    }
-    if (pathname === '/login' && signedIn) return NextResponse.redirect(new URL('/app', req.url))
+    // the dashboard sits at the root of app.*: app.quarn.xyz/, /keys, /usage (served from /app, /app/keys, /app/usage)
+    // /app itself is not redirected: the rewrite below re-enters this middleware as a request for /app (old links still work)
+    if (isDash) return signedIn ? NextResponse.next() : to('/login')
+    const dash = pathname === '/' ? '/app' : DASH_PAGES.has(pathname) ? `/app${pathname}` : null
+    if (dash) return signedIn ? internal(dash) : to('/login')
+    if (pathname === '/login' && signedIn) return to('/')
     return NextResponse.next()
   }
+  if (isDash && !signedIn) return to('/login')
   if (sub === 'docs') {
     if (pathname === '/docs' || pathname.startsWith('/docs/')) return NextResponse.next()
     return internal(pathname === '/' ? '/docs' : `/docs${pathname}`)
