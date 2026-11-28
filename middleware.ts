@@ -68,21 +68,21 @@ export async function middleware(req: NextRequest) {
   const signedIn = await hasSession(req)
   if (isDash && !signedIn) return NextResponse.redirect(new URL('/login', req.url))
 
+  // An internal rewrite must keep the server's own origin. Behind Caddy, nextUrl takes https from X-Forwarded-Proto,
+  // and a rewrite to https://localhost:3010 is then proxied as an outside URL over TLS to a plain-http server (500).
+  const internal = (path: string) => { const u = req.nextUrl.clone(); u.pathname = path; u.protocol = 'http:'; return NextResponse.rewrite(u) }
+
   if (sub === 'app') {
     if (pathname === '/') {
       if (!signedIn) return NextResponse.redirect(new URL('/login', req.url))
-      const url = req.nextUrl.clone()
-      url.pathname = '/app'
-      return NextResponse.rewrite(url)
+      return internal('/app')
     }
     if (pathname === '/login' && signedIn) return NextResponse.redirect(new URL('/app', req.url))
     return NextResponse.next()
   }
   if (sub === 'docs') {
     if (pathname === '/docs' || pathname.startsWith('/docs/')) return NextResponse.next()
-    const url = req.nextUrl.clone()
-    url.pathname = pathname === '/' ? '/docs' : `/docs${pathname}`
-    return NextResponse.rewrite(url)
+    return internal(pathname === '/' ? '/docs' : `/docs${pathname}`)
   }
   return NextResponse.next()
 }
