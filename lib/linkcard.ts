@@ -1,8 +1,9 @@
 /**
  * Preview cards for the links on launch rows: an X profile, a single post on X, or a GitHub repo / user.
  * X: the official API when X_BEARER_TOKEN is set (profiles only), otherwise FxTwitter's public API (api.fxtwitter.com,
- * open source, no key). GitHub: the public REST API (60 calls an hour per server IP, so results are cached).
- * Cached 6 h per link (misses 10 min); identical lookups in flight share one request.
+ * open source, no key), then vxtwitter (api.vxtwitter.com) when FxTwitter has nothing. GitHub: the public REST API
+ * (60 calls an hour per server IP, so results are cached).
+ * Cached 6 h per link (misses 2 min); identical lookups in flight share one request.
  */
 export type XProfile = { kind: 'x-profile'; url: string; handle: string; name: string; avatar: string | null; banner: string | null; bio: string | null; followers: number | null; following: number | null; joined: string | null; verified: boolean; website: string | null }
 export type XPost = { kind: 'x-post'; url: string; author: { handle: string; name: string; avatar: string | null; verified: boolean; followers: number | null }; text: string; image: string | null; at: string | null; likes: number | null; reposts: number | null; replies: number | null; views: number | null; bookmarks: number | null }
@@ -57,7 +58,8 @@ const keyOf = (p: Parsed) => (p.kind === 'x-profile' ? `xp:${p.handle}` : p.kind
 const bigger = (u: string | null | undefined) => (u ? u.replace(/_normal(\.\w+)$/, '_200x200$1') : null)
 const iso = (v: string | number | null | undefined) => { if (v === null || v === undefined || v === '') return null; const d = typeof v === 'number' ? new Date(v * 1000) : new Date(v); return Number.isFinite(d.getTime()) ? d.toISOString() : null }
 const get = async <T>(url: string, headers: Record<string, string> = {}): Promise<T | null> => {
-  const r = await fetch(url, { headers: { 'user-agent': 'quarn-dashboard', accept: 'application/json', ...headers }, signal: AbortSignal.timeout(6000) })
+  // 4 s each: a card waits for at most two of them (main source, then backup)
+  const r = await fetch(url, { headers: { 'user-agent': 'quarn-dashboard', accept: 'application/json', ...headers }, signal: AbortSignal.timeout(4000) })
   return r.ok ? ((await r.json()) as T) : null
 }
 
@@ -71,14 +73,31 @@ async function xProfile(handle: string): Promise<XProfile | null> {
     const u = j?.data
     if (u) return { kind: 'x-profile', url: `https://x.com/${u.username}`, handle: u.username, name: u.name, avatar: bigger(u.profile_image_url), banner: u.profile_banner_url ?? null, bio: u.description || null, followers: u.public_metrics?.followers_count ?? null, following: u.public_metrics?.following_count ?? null, joined: iso(u.created_at), verified: Boolean(u.verified), website: u.url ?? null }
   }
-  const u = (await get<{ code?: number; user?: FxUser }>(`https://api.fxtwitter.com/${handle}`))?.user
-  if (!u) return null
-  return { kind: 'x-profile', url: `https://x.com/${u.screen_name}`, handle: u.screen_name, name: u.name, avatar: bigger(u.avatar_url), banner: u.banner_url ?? null, bio: u.description || null, followers: u.followers ?? null, following: u.following ?? null, joined: iso(u.joined), verified: Boolean(u.verification?.verified), website: u.website?.url ?? null }
+  // FxTwitter moved profiles to /2/profile (late Nov 2026 the old /{handle} answers "User not found" for everyone)
+  const u = (await get<{ code?: number; user?: FxUser }>(`https://api.fxtwitter.com/2/profile/${handle}`).catch(() => null))?.user
+  if (u) return { kind: 'x-profile', url: `https://x.com/${u.screen_name}`, handle: u.screen_name, name: u.name, avatar: bigger(u.avatar_url), banner: u.banner_url ?? null, bio: u.description || null, followers: u.followers ?? null, following: u.following ?? null, joined: iso(u.joined), verified: Boolean(u.verification?.verified), website: u.website?.url ?? null }
+  // backup: vxtwitter (no banner, no verified flag)
+  const v = await get<VxUser>(`https://api.vxtwitter.com/${handle}`).catch(() => null)
+  if (!v?.screen_name) return null
+  return { kind: 'x-profile', url: `https://x.com/${v.screen_name}`, handle: v.screen_name, name: v.name ?? v.screen_name, avatar: bigger(v.profile_image_url), banner: null, bio: v.description || null, followers: v.followers_count ?? null, following: v.following_count ?? null, joined: iso(v.created_at), verified: false, website: null }
 }
+type VxUser = { screen_name?: string; name?: string; description?: string; profile_image_url?: string; followers_count?: number; following_count?: number; created_at?: string }
+type VxPost = { text?: string; date_epoch?: number; likes?: number; retweets?: number; replies?: number; user_name?: string; user_screen_name?: string; user_profile_image_url?: string; media_extended?: { type?: string; url?: string; thumbnail_url?: string }[]; tweetURL?: string }
 
 async function xPost(handle: string, id: string): Promise<XPost | null> {
-  const t = (await get<{ code?: number; tweet?: { url: string; text: string; created_timestamp?: number; likes?: number; retweets?: number; replies?: number; views?: number | null; bookmarks?: number; author?: FxUser; media?: { photos?: { url: string }[]; videos?: { thumbnail_url?: string }[] } } }>(`https://api.fxtwitter.com/${handle}/status/${id}`))?.tweet
-  if (!t) return null
+  const t = (await get<{ code?: number; tweet?: { url: string; text: string; created_timestamp?: number; likes?: number; retweets?: number; replies?: number; views?: number | null; bookmarks?: number; author?: FxUser; media?: { photos?: { url: string }[]; videos?: { thumbnail_url?: string }[] } } }>(`https://api.fxtwitter.com/${handle}/status/${id}`).catch(() => null))?.tweet
+  if (!t) {
+    // backup: vxtwitter (no views, no bookmarks, no follower count)
+    const v = await get<VxPost>(`https://api.vxtwitter.com/${handle}/status/${id}`).catch(() => null)
+    if (!v?.text && !v?.user_screen_name) return null
+    const m = v.media_extended?.[0]
+    return {
+      kind: 'x-post', url: `https://x.com/${v.user_screen_name ?? handle}/status/${id}`,
+      author: { handle: v.user_screen_name ?? handle, name: v.user_name ?? handle, avatar: bigger(v.user_profile_image_url), verified: false, followers: null },
+      text: (v.text ?? '').slice(0, 600), image: m ? (m.type === 'image' ? m.url ?? null : m.thumbnail_url ?? null) : null, at: iso(v.date_epoch ?? null),
+      likes: v.likes ?? null, reposts: v.retweets ?? null, replies: v.replies ?? null, views: null, bookmarks: null,
+    }
+  }
   const a = t.author
   const image = t.media?.photos?.[0]?.url ?? t.media?.videos?.[0]?.thumbnail_url ?? null
   return {
@@ -135,7 +154,8 @@ export async function siteCard(domain: string, url: string): Promise<Site> {
 const g = globalThis as unknown as { __lc?: Map<string, { at: number; v: LinkCard | null }>; __lcJobs?: Map<string, Promise<LinkCard | null>> }
 const cache = (g.__lc ??= new Map())
 const jobs = (g.__lcJobs ??= new Map())
-const HIT = 6 * 3_600_000, MISS = 10 * 60_000
+// a miss is kept briefly: an upstream hiccup should not hide a card for long
+const HIT = 6 * 3_600_000, MISS = 2 * 60_000
 
 export async function linkCard(p: Parsed): Promise<LinkCard | null> {
   const key = keyOf(p)

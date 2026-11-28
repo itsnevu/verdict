@@ -8,14 +8,18 @@ import type { LinkCard } from '@/lib/linkcard';
 export const previewable = (u: string | null | undefined) => !!u && /^(https?:\/\/)?[a-z0-9.-]+\.[a-z]{2,}(\/|$|\?)/i.test(u.trim()) && !/^(https?:\/\/)?(www\.)?t\.me\//i.test(u.trim());
 
 const memo = new Map<string, Promise<LinkCard | null>>();
+/** A found card is kept for the page's life; a miss is forgotten, so the next hover asks again. Gives up after 10 s. */
 const load = (u: string) => {
   let p = memo.get(u);
   if (!p) {
-    p = fetch(`/api/quarn/linkcard?u=${encodeURIComponent(u)}`).then((r) => r.json()).then((j: { data?: LinkCard }) => j.data ?? null).catch(() => null);
+    p = fetch(`/api/quarn/linkcard?u=${encodeURIComponent(u)}`, { signal: AbortSignal.timeout(10_000) })
+      .then((r) => r.json()).then((j: { data?: LinkCard }) => j.data ?? null).catch(() => null)
+      .then((v) => { if (!v) memo.delete(u); return v; });
     memo.set(u, p);
   }
   return p;
 };
+const hostOf = (u: string) => { try { return new URL(/^https?:\/\//i.test(u) ? u : `https://${u}`).hostname.replace(/^www\./, ''); } catch { return u; } };
 const n = (v: number | null | undefined) => (v == null ? '—' : v >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : v >= 1e3 ? `${(v / 1e3).toFixed(1)}K` : String(v));
 const month = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-US', { month: 'short', year: 'numeric' }) : null);
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : null);
@@ -93,7 +97,7 @@ function Card({ c }: { c: LinkCard }) {
  */
 export default function LinkHover({ href, label, children }: { href: string; label: string; children: ReactNode }) {
   const a = useRef<HTMLAnchorElement>(null);
-  const [card, setCard] = useState<LinkCard | null | 'loading'>(null);
+  const [card, setCard] = useState<LinkCard | null | 'loading' | 'none'>(null);
   const [pos, setPos] = useState<{ left: number; top: number; up: boolean } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const over = useRef(false);
@@ -112,8 +116,8 @@ export default function LinkHover({ href, label, children }: { href: string; lab
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => {
       place();
-      setCard((c) => (c && c !== 'loading' ? c : 'loading'));
-      void load(href).then((v) => { if (over.current) setCard(v); });
+      setCard((c) => (c && c !== 'loading' && c !== 'none' ? c : 'loading'));
+      void load(href).then((v) => { if (over.current) setCard(v ?? 'none'); });
     }, 280);
   };
   const hide = () => {
@@ -134,9 +138,11 @@ export default function LinkHover({ href, label, children }: { href: string; lab
       <a ref={a} href={href} target="_blank" rel="noreferrer" aria-label={label} onClick={(e) => e.stopPropagation()}
         onPointerEnter={show} onPointerLeave={hide} onFocus={show} onBlur={hide}>{children}</a>
       {pos && card && typeof document !== 'undefined' && createPortal(
-        <a className={`lh ${pos.up ? 'up' : ''}`} href={card === 'loading' ? href : card.url} target="_blank" rel="noreferrer" style={{ left: pos.left, top: pos.top }}
+        <a className={`lh ${pos.up ? 'up' : ''}`} href={card === 'loading' || card === 'none' ? href : card.url} target="_blank" rel="noreferrer" style={{ left: pos.left, top: pos.top }}
           onPointerEnter={() => { over.current = true; if (timer.current) clearTimeout(timer.current); }} onPointerLeave={hide} onClick={(e) => e.stopPropagation()}>
-          {card === 'loading' ? <div className="lh-body"><span className="lh-load" /><span className="lh-load short" /></div> : <Card c={card} />}
+          {card === 'loading' ? <div className="lh-body"><span className="lh-load" /><span className="lh-load short" /></div>
+            : card === 'none' ? <div className="lh-body"><div className="lh-name"><b>{hostOf(href)}</b></div><p className="lh-meta">No preview available right now.</p><span className="lh-cta">Open link</span></div>
+            : <Card c={card} />}
           <ExternalLink className="lh-out" aria-hidden />
         </a>,
         document.body,
