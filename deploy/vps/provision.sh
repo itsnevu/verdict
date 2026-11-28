@@ -18,6 +18,12 @@ command -v docker >/dev/null || die "docker is missing (it should already be ins
 command -v pm2 >/dev/null || die "pm2 is missing (it should already be installed globally)"
 command -v caddy >/dev/null || die "caddy is missing"
 
+# better-sqlite3 (the site's index) ships no prebuilt binary for this Node, so npm compiles it: make + g++ from Ubuntu
+if ! command -v make >/dev/null || ! command -v g++ >/dev/null; then
+  log "build-essential + python3 (compiles better-sqlite3)"
+  DEBIAN_FRONTEND=noninteractive apt-get -y -q install build-essential python3 >/dev/null
+fi
+
 log "user $APPUSER (non-root, no login shell, not in docker/sudo)"
 id "$APPUSER" >/dev/null 2>&1 || useradd --system --create-home --home-dir "/home/$APPUSER" --shell /usr/sbin/nologin "$APPUSER"
 chmod 750 "/home/$APPUSER"
