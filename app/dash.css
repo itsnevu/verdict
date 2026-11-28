@@ -443,6 +443,8 @@
 
 /* BasedBot-style launch columns */
 .db-ltabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px; margin-bottom: 6px; padding: 2px; border-radius: 8px; background: rgba(255,255,255,.04); }
+/* launch feed: New, Stretch, Migrated, $1M+, Pairs */
+.db-ltabs.db-ltabs-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .db-ltabs button { display: inline-flex !important; align-items: center; justify-content: center; gap: 5px; height: 26px; border-radius: 6px; color: var(--text-muted) !important; font: 600 11.5px/1 var(--sans) !important; }
 .db-ltabs button.on { background: rgba(255,255,255,.08) !important; color: var(--text-primary) !important; }
 .db-ltabs button span { padding: 1px 5px; border-radius: 999px; background: rgba(255,255,255,.06); color: var(--text-soft); font: 600 9.5px/1.4 var(--mono); }

@@ -135,8 +135,10 @@ export default function Dashboard() {
   const [fresh, setFresh] = useState<Set<string>>(new Set());
   const [pools, setPools] = useState<NewPool[] | null>(null);
   type Launch = { pad: Pad | null; website: string | null; x: string | null; telegram: string | null; address: string; name: string; symbol: string; image: string | null; stage: string; progress: number | null; marketCapUsd: number | null; volume24hUsd: number | null; holders: number | null; launchedAt: number | null; graduatedAt: number | null; taxPct: number | null; creator: string | null; curve?: boolean; know?: { key: string; label: string; tip: string; warn?: boolean }[]; fees?: { usd: number; to: 'creator' | 'holders' | 'buyback' | 'split' | 'wallet' } | null };
-  const [launches, setLaunches] = useState<{ new: Launch[]; stretch: Launch[]; migrated: Launch[] } | null>(null);
-  const [ltab, setLtab] = useState<'new' | 'stretch' | 'migrated' | 'pairs'>('new');
+  /** the launch feed: "top" (migrated past $1M) is optional so an older server or an older copy in this browser still works */
+  type Feed = { new: Launch[]; stretch: Launch[]; migrated: Launch[]; top?: Launch[] };
+  const [launches, setLaunches] = useState<Feed | null>(null);
+  const [ltab, setLtab] = useState<'new' | 'stretch' | 'migrated' | 'top' | 'pairs'>('new');
   const [launchErr, setLaunchErr] = useState<string | null>(null);
   // BasedBot-style filters for the launch lists; facts arrive per row
   const [lf, setLf] = useState<{ maxTax: number | null; minHolders: number; paid: boolean; safe: boolean; pad: string | null }>({ maxTax: null, minHolders: 0, paid: false, safe: false, pad: null });
@@ -350,9 +352,9 @@ export default function Dashboard() {
   }, [ready, loadLive]);
   // the feed and the pairs paint at once from this browser's last copy, then refresh (and keep refreshing) from the server
   useEffect(() => {
-    const feed = readLocal<{ new: Launch[]; stretch: Launch[]; migrated: Launch[] } | null>('quarn.feed', null);
+    const feed = readLocal<Feed | null>('quarn.feed', null);
     const pairs = readLocal<NewPool[] | null>('quarn.pairs', null);
-    if (feed?.new) { rememberImages([...feed.new, ...feed.stretch, ...feed.migrated]); setLaunches((cur) => cur ?? feed); }
+    if (feed?.new) { rememberImages([...feed.new, ...feed.stretch, ...feed.migrated, ...(feed.top ?? [])]); setLaunches((cur) => cur ?? feed); }
     if (Array.isArray(pairs)) setPools((cur) => cur ?? pairs);
   }, []);
   useEffect(() => {
@@ -360,7 +362,7 @@ export default function Dashboard() {
     const tick = () => {
       if (document.hidden) return;
       q<NewPool[]>('/newpools').then((r) => { if (r.data) { rememberImages(r.data); setPools(r.data); writeLocal('quarn.pairs', r.data); } });
-      q<{ new: Launch[]; stretch: Launch[]; migrated: Launch[] }>('/launches').then((r) => { if (r.data) { rememberImages([...r.data.new, ...r.data.stretch, ...r.data.migrated]); setLaunches(r.data); setLaunchErr(null); writeLocal('quarn.feed', r.data); } else if (r.error) setLaunchErr(r.error.message); });
+      q<Feed>('/launches').then((r) => { if (r.data) { rememberImages([...r.data.new, ...r.data.stretch, ...r.data.migrated, ...(r.data.top ?? [])]); setLaunches(r.data); setLaunchErr(null); writeLocal('quarn.feed', r.data); } else if (r.error) setLaunchErr(r.error.message); });
     };
     tick();
     const id = setInterval(tick, 30_000);
@@ -467,14 +469,14 @@ export default function Dashboard() {
   ], [rating, market, cur?.tax, pads, sel]);
 
   // launchpads that have rows in the launch feed (the rest only appear under Pairs)
-  const feedPads = useMemo(() => [...new Set([...(launches?.new ?? []), ...(launches?.stretch ?? []), ...(launches?.migrated ?? [])].map((l) => padName(l.pad)))],
+  const feedPads = useMemo(() => [...new Set([...(launches?.new ?? []), ...(launches?.stretch ?? []), ...(launches?.migrated ?? []), ...(launches?.top ?? [])].map((l) => padName(l.pad)))],
   // eslint-disable-next-line react-hooks/exhaustive-deps
   [launches]);
   // every launchpad present in the data gets a chip, unknown ones included, so no runner is filtered out by default
   const padsSeen = useMemo(() => {
     const m = new Map<string, [string, Pad | null, number]>();
     const add = (p: Pad | null | undefined) => { const n = padName(p); const x = m.get(n); m.set(n, [n, p ?? null, (x?.[2] ?? 0) + 1]); };
-    for (const l of [...(launches?.new ?? []), ...(launches?.stretch ?? []), ...(launches?.migrated ?? [])]) add(l.pad);
+    for (const l of [...(launches?.new ?? []), ...(launches?.stretch ?? []), ...(launches?.migrated ?? []), ...(launches?.top ?? [])]) add(l.pad);
     for (const p of pools ?? []) if (p.token) add(p.pad);
     return [...m.values()].sort((a, b) => (a[0] === 'Other' ? 1 : b[0] === 'Other' ? -1 : b[2] - a[2]));
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -860,10 +862,10 @@ export default function Dashboard() {
               <label className="chk"><input type="checkbox" checked={lf.safe} onChange={(e) => setLf((x) => ({ ...x, safe: e.target.checked }))} /> Hide risky <small>(top 10 ≥ 30%, dev or snipers ≥ 5%)</small></label>
             </div>
           )}
-          <div className="db-ltabs" role="tablist">
-            {([['new', 'New'], ['stretch', 'Stretch'], ['migrated', 'Migrated'], ['pairs', 'Pairs']] as const).map(([k, l]) => (
+          <div className="db-ltabs db-ltabs-5" role="tablist">
+            {([['new', 'New'], ['stretch', 'Stretch'], ['migrated', 'Migrated'], ['top', '$1M+'], ['pairs', 'Pairs']] as const).map(([k, l]) => (
               <button key={k} type="button" role="tab" aria-selected={ltab === k} className={ltab === k ? 'on' : ''} onClick={() => setLtab(k)}>
-                {l}<span>{k === 'pairs' ? (pools?.length ?? '') : (launches?.[k].length ?? '')}</span>
+                {l}<span>{k === 'pairs' ? (pools?.length ?? '') : (launches?.[k]?.length ?? '')}</span>
               </button>
             ))}
           </div>
@@ -877,12 +879,12 @@ export default function Dashboard() {
               </ul>
             );
             if (!launches) return <p className="db-empty">{launchErr ? `${launchErr}. The All pairs tab still works.` : 'Loading…'}</p>;
-            const rows = launches[ltab].filter((l) => keep(l.address, l.taxPct, l.holders, l.pad));
+            const rows = (launches[ltab] ?? []).filter((l) => keep(l.address, l.taxPct, l.holders, l.pad));
             if (!rows.length) return <p className="db-empty">{lfCount ? 'No launch matches these filters.' : ltab === 'stretch' ? 'No launch is close to graduating right now.' : 'Nothing here yet.'}</p>;
             return (
               <ul className="lr-list">
                 {rows.slice(0, 10).map((l) => (
-                  <LaunchRow key={l.address} onPick={() => pick(l.address)} onFacts={onFacts(l.address)} r={{ token: l.address, symbol: l.symbol, name: l.name, image: l.image, pad: l.pad, website: l.website, x: l.x, telegram: l.telegram, bornAt: l.launchedAt, mcap: l.marketCapUsd, vol: l.volume24hUsd, holders: l.holders, taxPct: l.taxPct, creator: l.creator, progress: ltab === 'migrated' ? null : l.progress, stage: ltab, curve: l.curve !== false, know: l.know, fees: l.fees }} />
+                  <LaunchRow key={l.address} onPick={() => pick(l.address)} onFacts={onFacts(l.address)} r={{ token: l.address, symbol: l.symbol, name: l.name, image: l.image, pad: l.pad, website: l.website, x: l.x, telegram: l.telegram, bornAt: l.launchedAt, mcap: l.marketCapUsd, vol: l.volume24hUsd, holders: l.holders, taxPct: l.taxPct, creator: l.creator, progress: ltab === 'migrated' || ltab === 'top' ? null : l.progress, stage: ltab === 'top' ? 'migrated' : ltab, curve: l.curve !== false, know: l.know, fees: l.fees }} />
                 ))}
               </ul>
             );

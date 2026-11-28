@@ -15,6 +15,9 @@ import { swr, warm } from './swr'
 
 type Row = Launch & { pad: string; website?: string | null; x?: string | null; telegram?: string | null }
 
+/** market cap from which a migrated coin counts as established and moves to the "$1M+" list */
+export const TOP_USD = 1_000_000
+
 async function build() {
   const sources: [string, () => Promise<Row[]>][] = [
     ['montra', async () => {
@@ -50,11 +53,15 @@ async function build() {
     }
   }))
   const by = (s: string) => all.filter((l) => l.stage === s)
+  // graduated (Montra) or past $40k (no curve), and only what still holds $40k
+  const graduated = by('graduated').filter((l) => (l.marketCapUsd ?? 0) >= MIGRATE_USD)
   return {
     new: by('new').sort((a, b) => (b.launchedAt ?? 0) - (a.launchedAt ?? 0)),
     stretch: by('graduating').sort((a, b) => (b.progress ?? 0) - (a.progress ?? 0)),
-    // migrated: graduated (Montra) or past $40k (no curve), and only what still holds $40k, biggest first
-    migrated: by('graduated').filter((l) => (l.marketCapUsd ?? 0) >= MIGRATE_USD).sort((a, b) => (b.marketCapUsd ?? 0) - (a.marketCapUsd ?? 0)),
+    // migrated: coins that just crossed over, $40k up to $1M, the most recent first (graduation time, else launch)
+    migrated: graduated.filter((l) => (l.marketCapUsd ?? 0) < TOP_USD).sort((a, b) => (b.graduatedAt ?? b.launchedAt ?? 0) - (a.graduatedAt ?? a.launchedAt ?? 0)),
+    // established coins past $1M get their own list, biggest first, so they do not crowd out the fresh migrations
+    top: graduated.filter((l) => (l.marketCapUsd ?? 0) >= TOP_USD).sort((a, b) => (b.marketCapUsd ?? 0) - (a.marketCapUsd ?? 0)),
     // launchpads that could not be read this time (their rows are missing, not empty)
     unavailable: down,
   }
