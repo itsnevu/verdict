@@ -1,0 +1,25 @@
+# Override for the VPS, used with agent/docker-compose.yml:
+#   RELEASE=<sha> docker compose -p quarn --env-file /opt/quarn/shared/agent.env \
+#     -f agent/docker-compose.yml -f deploy/vps/compose.vps.yml up -d --no-build postgres redis api worker
+# Only ever run through deploy/remote-deploy.sh.
+#
+# Ports published by Docker are NOT filtered by ufw, so everything binds to 127.0.0.1 only. Images are tagged per
+# release so a rollback is `up --no-build` with the old RELEASE, no rebuild. Secrets come from shared/agent.env.
+
+services:
+  postgres:
+    # the site (pm2 on the host) reads usage counts with a read-only role; nothing else reaches the database
+    ports: !override ["127.0.0.1:5433:5432"]
+    restart: unless-stopped
+
+  redis:
+    restart: unless-stopped
+
+  api:
+    image: quarn-agent:${RELEASE:?RELEASE is empty, run through deploy/remote-deploy.sh}
+    env_file: !override [/opt/quarn/shared/agent.env]
+    ports: !override ["127.0.0.1:8080:8080"]
+
+  worker:
+    image: quarn-agent:${RELEASE:?RELEASE is empty, run through deploy/remote-deploy.sh}
+    env_file: !override [/opt/quarn/shared/agent.env]

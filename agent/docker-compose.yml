@@ -27,7 +27,7 @@ services:
       DATABASE_URL: postgres://verdict:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/verdict
       NODE_ENV: production
       REDIS_URL: redis://redis:6379
-    ports: ["8080:8080"]
+    ports: ["127.0.0.1:8080:8080"]
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }

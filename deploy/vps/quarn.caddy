@@ -1,0 +1,29 @@
+# Quarn on the shared VPS: one Next app (pm2 user quarn, 127.0.0.1:3010) serves quarn.xyz, app.quarn.xyz and
+# docs.quarn.xyz by host name. The API (docker, 127.0.0.1:8080) is not exposed: the site relays /mcp to it.
+# Installed by deploy/remote-deploy.sh to /etc/caddy/sites/quarn.caddy, validated, then `caddy reload`
+# (never restart, so the other sites on this Caddy keep running).
+
+(quarn_headers) {
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+		-Server
+		-X-Powered-By
+		defer
+	}
+}
+
+quarn.xyz, app.quarn.xyz, docs.quarn.xyz {
+	encode zstd gzip
+	import quarn_headers
+	# internal routes are for the server itself, never the internet
+	@internal path /api/internal/*
+	respond @internal 404
+	reverse_proxy 127.0.0.1:3010
+}
+
+www.quarn.xyz {
+	redir https://quarn.xyz{uri} permanent
+}

@@ -1,0 +1,3 @@
+# Host key of the Quarn VPS (Contabo, reinstalled 2026-11-28). Fingerprint checked by hand: SHA256:9oyKu2vhxjHky7sAoYWkieVXRnBju4+303etasXOuG0
+# deploy/deploy.sh only accepts this key (StrictHostKeyChecking=yes). After a reinstall, replace this line only after checking the new fingerprint another way.
+37.60.232.191 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIN+BH/pmlWMTUbQUVD+Z8HHaXI1/UUvuf3RtMIkd/LPg

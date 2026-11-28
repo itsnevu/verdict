@@ -12,7 +12,7 @@
     "seed": "tsx scripts/seed-pools.ts",
     "test": "vitest run",
     "perf": "vitest run --config vitest.perf.config.ts",
-    "deploy": "bash scripts/deploy.sh"
+    "deploy": "bash deploy/deploy.sh"
   },
   "dependencies": {
     "better-sqlite3": "^13.2.0",
