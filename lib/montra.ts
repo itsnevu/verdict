@@ -65,7 +65,11 @@ export type Launch = {
    */
   fees?: Fees | null
 }
-export type Fees = { usd: number; to: 'creator' | 'holders' | 'buyback' | 'split' | 'wallet' }
+/**
+ * `usd`: what went to `to` so far. `totalUsd`: every trading fee the coin has collected, when the launchpad
+ * publishes it, so a small dev take reads in context (on Ascend the creator gets about a tenth of each fee).
+ */
+export type Fees = { usd: number; to: 'creator' | 'holders' | 'buyback' | 'split' | 'wallet'; totalUsd?: number | null }
 
 /** Montra's fee recipient kinds → who the fees go to */
 const MONTRA_TO: Record<string, Fees['to']> = { creator: 'creator', wallet: 'wallet', holders: 'holders', splitter: 'split' }

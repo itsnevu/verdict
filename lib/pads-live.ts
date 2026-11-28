@@ -77,13 +77,29 @@ export type AscendPool = {
   eco_recycles?: number | null; seat_buyback_bps?: number | null; seat_holder_bps?: number | null
   /** the creator's fee share in the pair asset's smallest unit: claimed so far, and earned but not claimed yet */
   creator_quote_claimed?: string | null; creator_quote_owed?: string | null; quote_decimals?: number | null
+  /** every fee the pool has collected: in the pair asset, and in the coin itself (v4 takes a sell's fee in the coin) */
+  fees_quote?: string | null; fees_token?: string | null; last_price?: number | null
+  creator_token_claimed?: string | number | null; creator_token_owed?: string | number | null
 }
-/** What Ascend has paid the creator in fees (claimed + still owed), in USD. */
+/**
+ * What Ascend has paid the creator in fees (claimed + still owed) and what the pool collected in all, in USD. Fees taken
+ * in the coin itself are valued at its last price. Live, 28 Nov 2026: the creator's take is about 10% of the fees
+ * (Cloak: $1.64 of $16.40), the rest is Ascend's cut, KNTQ buybacks and price support.
+ */
 export function ascendFees(p: AscendPool): Fees | null {
+  const qUsd = fin(p.quote_usd)
+  if (qUsd === null) return null
   const dec = fin(p.quote_decimals) ?? 18
-  const raw = Number(p.creator_quote_claimed ?? 0) + Number(p.creator_quote_owed ?? 0)
-  if (!Number.isFinite(raw) || fin(p.quote_usd) === null) return null
-  return { usd: (raw / 10 ** dec) * p.quote_usd!, to: 'creator' }
+  const q = (v?: string | number | null) => { const n = Number(v ?? 0); return Number.isFinite(n) ? n / 10 ** dec : 0 }
+  const tok = (v?: string | number | null) => { const n = Number(v ?? 0); return Number.isFinite(n) ? (n / 1e18) * (fin(p.last_price) ?? 0) : 0 }
+  const seat = (q(p.creator_quote_claimed) + q(p.creator_quote_owed) + tok(p.creator_token_claimed) + tok(p.creator_token_owed)) * qUsd
+  const total = (q(p.fees_quote) + tok(p.fees_token)) * qUsd
+  // the creator's share follows the coin's seat setting: buybacks or holder payouts when the creator chose them
+  // (Ascend's own coin page agrees: e/acc "buys the coin back $0.55" of every $100, Cloak's fee "goes to buybacks
+  // and Ascend"), and the creator's own wallet only when neither is set (POCKET)
+  const bb = fin(p.seat_buyback_bps) ?? 0, ho = fin(p.seat_holder_bps) ?? 0
+  const to: Fees['to'] = bb > 0 || ho > 0 ? (bb >= ho ? 'buyback' : 'holders') : 'creator'
+  return { usd: seat, to, totalUsd: total > 0 ? total : null }
 }
 /** Ascend's "Good to know", from the same pool fields its app reads */
 export function ascendKnow(p: AscendPool): Know[] {
@@ -142,10 +158,13 @@ export function voltaFees(t: VoltaToken, quoteUsd: number | null): Fees | null {
   if (!t.fees || quoteUsd === null) return null
   const dec = fin(t.quoteDecimals) ?? 18
   const amt = (v?: string) => (v && /^\d+$/.test(v) ? (Number(v) / 10 ** dec) * quoteUsd : 0)
-  if ((t.split?.creator ?? 0) > 0) return { usd: amt(t.fees.creator), to: 'creator' }
+  // every fee paid out: creator + buyback + holders + Volta's protocol share
+  const total = amt(t.fees.creator) + amt(t.fees.buyback) + amt(t.fees.holders) + amt(t.fees.protocol)
+  const totalUsd = total > 0 ? total : null
+  if ((t.split?.creator ?? 0) > 0) return { usd: amt(t.fees.creator), to: 'creator', totalUsd }
   const bb = amt(t.fees.buyback), ho = amt(t.fees.holders)
   if (!bb && !ho) return null
-  return bb >= ho ? { usd: bb, to: 'buyback' } : { usd: ho, to: 'holders' }
+  return bb >= ho ? { usd: bb, to: 'buyback', totalUsd } : { usd: ho, to: 'holders', totalUsd }
 }
 /**
  * Volta prices are in the pair asset, which can itself be a Volta token (VOLTA, SENT…): USD per asset is resolved

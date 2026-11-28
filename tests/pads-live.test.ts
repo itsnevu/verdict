@@ -115,9 +115,31 @@ describe('fees paid out so far', () => {
     expect(f!.usd).toBeCloseTo(667.8 * 64.0185, 2)
     expect(ascendFees({ creator_quote_claimed: '1', quote_usd: null } as AscendPool)).toBeNull()
   })
+  it('Ascend: the seat setting decides who the creator share went to; checked against Ascend\'s own coin pages', () => {
+    // POCKET (no buyback / holder seat): Ascend's page says "Paid to the creator 801.94 HYPE"
+    const pocket = ascendFees({ creator_quote_claimed: '801940000000000000000', creator_quote_owed: '9140000000000000000', fees_quote: '1076420000000000000000', quote_decimals: 18, quote_usd: 62.4465, seat_buyback_bps: null, seat_holder_bps: null } as AscendPool)!
+    expect(pocket.to).toBe('creator')
+    expect(pocket.usd).toBeCloseTo((801.94 + 9.14) * 62.4465, 1)
+    // Cloak 0xd6e6…0281 (seat: buybacks): Ascend's page says its fee "goes to buybacks and Ascend", so not the dev
+    const f = ascendFees({ fees_quote: '262300000000000000', fees_token: '0', creator_quote_claimed: '26200000000000000', creator_quote_owed: '0', quote_decimals: 18, quote_usd: 62.4465, last_price: 4.7e-8, seat_buyback_bps: 10000, seat_holder_bps: 0 } as AscendPool)!
+    expect(f.to).toBe('buyback')
+    expect(f.usd).toBeCloseTo(0.0262 * 62.4465, 3)
+    expect(f.totalUsd!).toBeCloseTo(0.2623 * 62.4465, 3)
+    // AGARTHA splits its seat 34% buybacks / 66% holders: the bigger share names it
+    expect(ascendFees({ quote_usd: 60, seat_buyback_bps: 3400, seat_holder_bps: 6600 } as AscendPool)!.to).toBe('holders')
+    // a fee taken in the coin itself (a sell on v4) counts at the coin's last price
+    const withTok = ascendFees({ fees_quote: '0', fees_token: '1000000000000000000000', quote_decimals: 18, quote_usd: 50, last_price: 0.001 } as AscendPool)!
+    expect(withTok.totalUsd!).toBeCloseTo(1000 * 0.001 * 50, 6)
+    // nothing collected yet: no total to show
+    expect(ascendFees({ fees_quote: '0', quote_decimals: 18, quote_usd: 50 } as AscendPool)!.totalUsd).toBeNull()
+  })
   it('Volta: the creator share when it has one, else the bigger of buyback / holders', () => {
     const base = { fees: { creator: '594000000000000000', buyback: '0', holders: '0', protocol: '255000000000000000' }, quoteDecimals: 18 }
-    expect(voltaFees({ ...base, split: { creator: 10000, buyback: 0, holders: 0 } } as VoltaToken, 64)).toEqual({ usd: 0.594 * 64, to: 'creator' })
+    // LFDI: creator 0.594 HYPE, Volta's protocol share 0.255 HYPE → total 0.849 HYPE
+    const lfdi = voltaFees({ ...base, split: { creator: 10000, buyback: 0, holders: 0 } } as VoltaToken, 64)!
+    expect(lfdi).toMatchObject({ to: 'creator' })
+    expect(lfdi.usd).toBeCloseTo(0.594 * 64, 6)
+    expect(lfdi.totalUsd!).toBeCloseTo((0.594 + 0.255) * 64, 6)
     const bb = voltaFees({ fees: { creator: '0', buyback: '1419780027653671161125', holders: '0' }, quoteDecimals: 18, split: { creator: 0, buyback: 10000, holders: 0 } } as VoltaToken, 64)
     expect(bb!.to).toBe('buyback')
     expect(bb!.usd).toBeCloseTo(1419.78 * 64, 0)

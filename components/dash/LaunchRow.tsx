@@ -16,9 +16,25 @@ export type Row = {
   curve?: boolean;
   /** "Good to know" facts from the launchpad's own data */
   know?: { key: string; label: string; tip: string; warn?: boolean }[];
-  /** trading fees paid out so far (USD) and who got them, from the launchpad's own data */
-  fees?: { usd: number; to: 'creator' | 'holders' | 'buyback' | 'split' | 'wallet' } | null;
+  /** trading fees paid out so far (USD) and who got them, plus every fee the coin collected, from the launchpad's own data */
+  fees?: { usd: number; to: 'creator' | 'holders' | 'buyback' | 'split' | 'wallet'; totalUsd?: number | null } | null;
 };
+
+/** money on the fee chip: cents under $10 (a young coin's dev take is often a dollar or two), compact above */
+const money = (n: number) => (n < 10 ? `$${n.toFixed(2)}` : n >= 1e6 ? `$${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `$${(n / 1e3).toFixed(1)}K` : `$${n.toFixed(0)}`);
+/** who got the fees, short (after "Fees $X ·") */
+const FEE_WHO: Record<NonNullable<Row['fees']>['to'], string> = { creator: 'dev', wallet: 'fee wallet', holders: 'holders', buyback: 'buybacks', split: 'split' };
+function feeChip(f: NonNullable<Row['fees']>, pad: string): { text: string; tip: string } {
+  const who = FEE_WHO[f.to];
+  if (f.totalUsd && f.totalUsd > 0) {
+    const pct = Math.round((f.usd / f.totalUsd) * 100);
+    return {
+      text: `Fees ${money(f.totalUsd)} · ${who} ${money(f.usd)}`,
+      tip: `${pad} has collected ${money(f.totalUsd)} in trading fees on this coin so far. ${pct}% of it (${money(f.usd)}) went to ${f.to === 'creator' ? 'the creator (claimed and not yet claimed)' : f.to === 'holders' ? 'the holders' : f.to === 'buyback' ? 'buying the coin back' : 'the launcher’s fee wallet'}; the rest is the launchpad’s cut and its programs.`,
+    };
+  }
+  return { text: `${FEE_LABEL[f.to][0]} ${money(f.usd)}`, tip: `${FEE_LABEL[f.to][1]} From ${pad}'s own data.` };
+}
 
 /** The fee chip's words: what the dev took when the fees go to the creator, otherwise who got them instead. */
 const FEE_LABEL: Record<NonNullable<Row['fees']>['to'], [string, string]> = {
@@ -158,7 +174,7 @@ export default function LaunchRow({ r, onPick, onFacts, noFacts }: { r: Row; onP
             : <a href={r.x} target="_blank" rel="noreferrer" onClick={stop} aria-label="X" title={r.x}><X /></a>)}
           {r.telegram && <a href={r.telegram} target="_blank" rel="noreferrer" onClick={stop} aria-label="Telegram" title={r.telegram}><Send aria-hidden /></a>}
           {r.taxPct != null && <span className={`lr-tax ${r.taxPct >= 5 ? 'hi' : ''}`} title="Fee on every buy and sell, set by the creator">Tax {r.taxPct}%</span>}
-          {r.fees && <span className={`lr-fee ${r.fees.to === 'creator' || r.fees.to === 'wallet' ? 'dev' : ''}`} title={`${FEE_LABEL[r.fees.to][1]} From ${r.pad?.name ?? 'the launchpad'}'s own data.`}>{FEE_LABEL[r.fees.to][0]} {usd(r.fees.usd)}</span>}
+          {r.fees && (() => { const c = feeChip(r.fees, r.pad?.name ?? 'The launchpad'); return <span className={`lr-fee ${r.fees.to === 'creator' || r.fees.to === 'wallet' ? 'dev' : ''}`} title={c.tip}>{c.text}</span>; })()}
           {r.pad && <span className="lr-padname">{r.pad.name}</span>}
         </span>
         {!!r.know?.length && (
