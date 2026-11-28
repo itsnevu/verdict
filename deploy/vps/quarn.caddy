@@ -8,9 +8,20 @@
 		Strict-Transport-Security "max-age=31536000; includeSubDomains"
 		X-Content-Type-Options nosniff
 		Referrer-Policy strict-origin-when-cross-origin
-		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
 		-Server
 		-X-Powered-By
+		defer
+	}
+	# the camera only for /pair (the in-page QR scanner an installed phone app needs to sign in); off everywhere else.
+	# The two matchers never overlap, so exactly one Permissions-Policy is sent.
+	@pairpage path /pair
+	header @pairpage {
+		Permissions-Policy "camera=(self), microphone=(), geolocation=(), payment=(), usb=()"
+		defer
+	}
+	@notpair not path /pair
+	header @notpair {
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
 		defer
 	}
 }
