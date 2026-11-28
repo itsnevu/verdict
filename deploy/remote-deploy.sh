@@ -29,8 +29,10 @@ die() { warn "$*"; exit 1; }
 
 # a command as user quarn with a clean environment (root's environment and agent.env never leak in)
 as_app() {
+  # starts in quarn's home: root's working directory (/root) is not readable by quarn, and Node looks there
   sudo -u "$APPUSER" -H env -i HOME="/home/$APPUSER" PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 \
-    NEXT_TELEMETRY_DISABLED=1 DO_NOT_TRACK=1 npm_config_update_notifier=false PM2_HOME="/home/$APPUSER/.pm2" "$@"
+    NEXT_TELEMETRY_DISABLED=1 DO_NOT_TRACK=1 npm_config_update_notifier=false PM2_HOME="/home/$APPUSER/.pm2" \
+    bash -c 'cd "$HOME" && exec "$@"' as_app "$@"
 }
 
 http_code() { curl -s -o /dev/null -m 5 -w '%{http_code}' "$1" 2>/dev/null || true; }
