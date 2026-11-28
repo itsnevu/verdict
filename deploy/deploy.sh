@@ -46,7 +46,7 @@ SHA="$(git rev-parse --short=12 HEAD)"
 TMP="$(mktemp)"
 trap 'rm -f "$TMP"' EXIT
 # what the server never runs stays out of the archive
-git archive --format=tar.gz HEAD -- . ':(exclude)video' ':(exclude)tests' ':(exclude)agent/test' ':(exclude)agent/coverage' > "$TMP"
+git archive --format=tar.gz HEAD -- . ':(exclude)video' ':(exclude)tests' ':(exclude)agent/coverage' > "$TMP"
 SUM="$(sha256sum "$TMP" | cut -d' ' -f1)"
 echo "→ ship $SHA ($(git log -1 --pretty=%s | cut -c1-60)) to $HOST, $(du -h "$TMP" | cut -f1), sha256 ${SUM:0:16}…"
 gate receive "$SHA" "$SUM" < "$TMP"
