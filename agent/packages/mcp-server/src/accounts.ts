@@ -72,6 +72,24 @@ export async function signIn(store: Store, cfg: AccountsConfig, input: { message
   return { ok: true, token, address, expiresAt, created: !existing };
 }
 
+/** Live sessions one wallet may hold at once: a stolen session cannot mint an unlimited number of new ones. */
+export const MAX_SESSIONS_PER_USER = 10;
+
+/**
+ * A NEW session for an already signed-in wallet (phone pairing from a signed-in desktop). The caller's own session is
+ * not copied or extended. `ref` (first 20 hex of the token hash) lets the owner revoke it later without the token.
+ */
+export async function mintSession(store: Store, cfg: AccountsConfig, address: string, now = Date.now()):
+  Promise<{ ok: true; token: string; ref: string; expiresAt: string } | Fail> {
+  const nowIso = new Date(now).toISOString();
+  if ((await store.countUserSessions(address, nowIso)) >= MAX_SESSIONS_PER_USER) return fail(409, 'SESSION_LIMIT', `at most ${MAX_SESSIONS_PER_USER} signed-in devices; revoke one first`);
+  const token = `qs_${randomBytes(32).toString('base64url')}`;
+  const hash = sessionHash(token);
+  const expiresAt = new Date(now + cfg.sessionTtlHours * 3_600_000).toISOString();
+  await store.createSession({ tokenHash: hash, address, createdAt: nowIso, expiresAt });
+  return { ok: true, token, ref: hash.slice(0, 20), expiresAt };
+}
+
 /** The signed-in wallet for a session token, or null. */
 export async function sessionUser(store: Store, token: string | undefined, now = Date.now()) {
   if (!token || !token.startsWith('qs_')) return null;

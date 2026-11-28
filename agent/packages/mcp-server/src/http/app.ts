@@ -8,7 +8,7 @@ import { renderPage } from '../page/render.js';
 import { badgeSvg, reportHtml } from '../skills/report.js';
 import { readContractReport } from '../skills/contract.js';
 import type { QuarnService } from '../service.js';
-import { createKey, issueNonce, publicKey, sessionHash, sessionUser, signIn, type AccountsConfig } from '../accounts.js';
+import { createKey, issueNonce, mintSession, publicKey, sessionHash, sessionUser, signIn, type AccountsConfig } from '../accounts.js';
 
 const LIMITS: Record<string, number> = { scan: 30, brief: 60, default: 60, mcp: 120, auth: 20 };
 
@@ -111,6 +111,22 @@ export function buildApp(svc: QuarnService, o: { trustProxyHops?: number; accoun
     const address = await signedIn(req, reply); if (!address) return reply;
     const u = await svc.store.getUser(address);
     return reply.header('Cache-Control', 'no-store').send({ data: { address, createdAt: u?.createdAt ?? null } });
+  });
+  // phone pairing: a signed-in desktop mints a NEW session for the phone; the owner can revoke any of theirs by ref
+  app.post('/v1/me/sessions', async (req, reply) => {
+    if (!(await limit(req, reply, 'auth'))) return reply;
+    const address = await signedIn(req, reply); if (!address) return reply;
+    const r = await mintSession(svc.store, acc, address);
+    if (!r.ok) return accErr(reply, r.status, r.code, r.message);
+    return reply.header('Cache-Control', 'no-store').send({ data: { token: r.token, ref: r.ref, expiresAt: r.expiresAt } });
+  });
+  app.delete('/v1/me/sessions/:ref', async (req, reply) => {
+    if (!(await limit(req, reply, 'auth'))) return reply;
+    const address = await signedIn(req, reply); if (!address) return reply;
+    const ref = String((req.params as { ref?: string }).ref ?? '');
+    if (!/^[0-9a-f]{20}$/.test(ref)) return accErr(reply, 400, 'BAD_REF', 'ref is the first 20 hex chars of the session hash');
+    if (!(await svc.store.deleteUserSession(address, ref))) return accErr(reply, 404, 'NO_SESSION', 'no session of yours with that ref');
+    return reply.code(204).send();
   });
   app.get('/v1/me/keys', async (req, reply) => {
     const address = await signedIn(req, reply); if (!address) return reply;

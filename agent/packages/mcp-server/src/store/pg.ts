@@ -180,6 +180,15 @@ export class PgStore implements Store {
     return r ? { tokenHash: r.tokenHash, address: r.address, createdAt: iso(r.createdAt)!, expiresAt: iso(r.expiresAt)! } : null;
   }
   async deleteSession(h: string) { await this.db.delete(t.sessions).where(eq(t.sessions.tokenHash, h)); }
+  async countUserSessions(a: string, now: string) {
+    const [r] = await this.db.select({ n: sql<number>`count(*)::int` }).from(t.sessions).where(and(eq(t.sessions.address, a), gte(t.sessions.expiresAt, now)));
+    return Number(r?.n ?? 0);
+  }
+  async deleteUserSession(a: string, prefix: string) {
+    // the prefix is checked as 20 hex chars by the route; LIKE needs no escaping for hex
+    const r = await this.db.delete(t.sessions).where(and(eq(t.sessions.address, a), sql`${t.sessions.tokenHash} LIKE ${prefix + '%'}`)).returning({ h: t.sessions.tokenHash });
+    return r.length > 0;
+  }
   async createUserKey(k: UserKey) { await this.db.insert(t.userKeys).values(k); }
   async listUserKeys(a: string) {
     const rows = await this.db.select().from(t.userKeys).where(eq(t.userKeys.address, a)).orderBy(desc(t.userKeys.createdAt));

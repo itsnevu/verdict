@@ -98,6 +98,11 @@ export class MemoryStore implements Store {
   async createSession(s: Session) { this.sessions.set(s.tokenHash, { ...s }); }
   async getSession(h: string, now: string) { const s = this.sessions.get(h); return s && s.expiresAt > now ? { ...s } : null; }
   async deleteSession(h: string) { this.sessions.delete(h); }
+  async countUserSessions(a: string, now: string) { let n = 0; for (const s of this.sessions.values()) if (s.address === a && s.expiresAt > now) n++; return n; }
+  async deleteUserSession(a: string, prefix: string) {
+    for (const [h, s] of this.sessions) if (s.address === a && h.startsWith(prefix)) { this.sessions.delete(h); return true; }
+    return false;
+  }
   async createUserKey(k: UserKey) { this.userKeys.set(k.id, { ...k }); }
   async listUserKeys(a: string) { return [...this.userKeys.values()].filter((k) => k.address === a).sort((x, y) => y.createdAt.localeCompare(x.createdAt)); }
   async revokeUserKey(a: string, id: string, now: string) {

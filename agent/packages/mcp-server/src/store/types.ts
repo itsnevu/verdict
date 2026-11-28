@@ -126,6 +126,10 @@ export interface Store {
   createSession(s: Session): Promise<void>;
   getSession(tokenHash: string, nowIso: string): Promise<Session | null>;
   deleteSession(tokenHash: string): Promise<void>;
+  /** live (not expired) sessions of one wallet */
+  countUserSessions(address: string, nowIso: string): Promise<number>;
+  /** deletes one of this wallet's sessions by the first hex chars of its token hash; false when none matched */
+  deleteUserSession(address: string, hashPrefix: string): Promise<boolean>;
   createUserKey(k: UserKey): Promise<void>;
   listUserKeys(address: string): Promise<UserKey[]>;
   /** marks the key revoked and drops its scopes; false when it is not this user's live key */
