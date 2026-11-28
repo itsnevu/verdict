@@ -141,7 +141,10 @@ export default function Dashboard() {
   const [ltab, setLtab] = useState<'new' | 'stretch' | 'migrated' | 'top' | 'pairs'>('new');
   const [launchErr, setLaunchErr] = useState<string | null>(null);
   // BasedBot-style filters for the launch lists; facts arrive per row
-  const [lf, setLf] = useState<{ maxTax: number | null; minHolders: number; paid: boolean; safe: boolean; pad: string | null }>({ maxTax: null, minHolders: 0, paid: false, safe: false, pad: null });
+  // pads: the launchpads to show (empty = all); several can be picked at once and the choice is remembered here
+  const [lf, setLf] = useState<{ maxTax: number | null; minHolders: number; paid: boolean; safe: boolean; pads: string[] }>({ maxTax: null, minHolders: 0, paid: false, safe: false, pads: [] });
+  useEffect(() => { const saved = readLocal<string[]>('quarn.pads', []); if (Array.isArray(saved) && saved.length) setLf((x) => ({ ...x, pads: saved.filter((n) => typeof n === 'string').slice(0, 20) })); }, []);
+  useEffect(() => { writeLocal('quarn.pads', lf.pads); }, [lf.pads]);
   const [lfOpen, setLfOpen] = useState(false);
   // launchpad picker: a dropdown, closed by a click outside it or Escape
   const [padOpen, setPadOpen] = useState(false);
@@ -162,7 +165,7 @@ export default function Dashboard() {
   // unnamed factories group under Other instead of showing a raw address
   const padName = (p: Pad | null | undefined) => (!p || /^Factory 0x/.test(p.name) ? 'Other' : p.name);
   const keep = (token: string, tax: number | null | undefined, holders: number | null | undefined, pad?: Pad | null) => {
-    if (lf.pad && padName(pad) !== lf.pad) return false;
+    if (lf.pads.length && !lf.pads.includes(padName(pad))) return false;
     if (lf.paid && !(paidMap[token] ?? facts.current[token]?.paid)) return false;
     if (lf.maxTax !== null && tax != null && tax > lf.maxTax) return false;
     if (lf.minHolders && (holders ?? 0) < lf.minHolders) return false;
@@ -209,7 +212,7 @@ export default function Dashboard() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [launches]);
 
-  const lfCount = (lf.pad ? 1 : 0) + (lf.maxTax !== null ? 1 : 0) + (lf.minHolders ? 1 : 0) + (lf.paid ? 1 : 0) + (lf.safe ? 1 : 0);
+  const lfCount = (lf.pads.length ? 1 : 0) + (lf.maxTax !== null ? 1 : 0) + (lf.minHolders ? 1 : 0) + (lf.paid ? 1 : 0) + (lf.safe ? 1 : 0);
   const [map, setMap] = useState<{ addr?: string; nodes?: HNode[]; links?: HLink[]; top10?: number; bundle?: BundleInfo; loading?: boolean; error?: string }>({});
 
   // ── boot: session, saved watchlist and rules ──
@@ -811,34 +814,40 @@ export default function Dashboard() {
           <div className="db-lfbar">
             <button type="button" className={lfCount ? 'on' : ''} onClick={() => setLfOpen((o) => !o)} aria-expanded={lfOpen}>Filters{lfCount ? ` · ${lfCount}` : ''}</button>
             <button type="button" className={`db-paidchip ${lf.paid ? 'on' : ''}`} onClick={() => setLf((x) => ({ ...x, paid: !x.paid }))} aria-pressed={lf.paid} title="Only tokens with a paid DexScreener profile"><img src="/api/quarn/img?u=https%3A%2F%2Fdexscreener.com%2Ffavicon.png" alt="" width={12} height={12} />DEX Paid</button>
-            {lfCount > 0 && <button type="button" onClick={() => setLf({ maxTax: null, minHolders: 0, paid: false, safe: false, pad: null })}>Clear</button>}
+            {lfCount > 0 && <button type="button" onClick={() => setLf({ maxTax: null, minHolders: 0, paid: false, safe: false, pads: [] })}>Clear</button>}
           </div>
           {(() => {
             const padIcon = (pad: Pad | null) => (pad?.icon ? <img src={pad.icon} alt="" width={14} height={14} /> : <i style={{ background: pad?.color ?? '#8A8FA0' }}>{pad?.short ?? '?'}</i>);
-            const cur = lf.pad ? padsSeen.find(([n]) => n === lf.pad) : null;
+            const picked = padsSeen.filter(([n]) => lf.pads.includes(n));
             const total = padsSeen.reduce((s, [, , n]) => s + n, 0);
+            const shown = picked.length ? picked.reduce((s, [, , n]) => s + n, 0) : total;
+            // tick any number of launchpads; "All launchpads" clears the selection. The menu stays open while ticking.
             const choose = (name: string | null) => {
-              setPadOpen(false);
-              setLf((x) => ({ ...x, pad: name }));
-              if (!name) return;
-              // launchpads in the launch feed stay on it; any other (a DEX, a wallet deploy) only has pairs
-              if (!feedPads.includes(name)) setLtab('pairs'); else if (ltab === 'pairs') setLtab('new');
+              const next = name === null ? [] : lf.pads.includes(name) ? lf.pads.filter((n) => n !== name) : [...lf.pads, name];
+              setLf((x) => ({ ...x, pads: next }));
+              if (name === null) { setPadOpen(false); return; }
+              // launchpads in the launch feed stay on it; others (a DEX, a wallet deploy) only have pairs
+              if (next.length && next.every((n) => !feedPads.includes(n))) setLtab('pairs');
+              else if (ltab === 'pairs' && next.some((n) => feedPads.includes(n))) setLtab('new');
             };
+            const on = (name: string | null) => (name === null ? lf.pads.length === 0 : lf.pads.includes(name));
             const item = (name: string | null, pad: Pad | null, n: number, group?: string) => (
-              <li key={name ?? '*'} role="option" aria-selected={lf.pad === name}>
-                <button type="button" className={lf.pad === name ? 'on' : ''} onClick={() => choose(name)}>
+              <li key={name ?? '*'} role="option" aria-selected={on(name)}>
+                <button type="button" className={on(name) ? 'on' : ''} onClick={() => choose(name)}>
+                  {name ? <span className={`db-padck ${on(name) ? 'on' : ''}`} aria-hidden>{on(name) && <Check />}</span> : null}
                   {name ? padIcon(pad) : <Layers aria-hidden />}<span>{name ?? 'All launchpads'}</span>
-                  {group && <em>{group}</em>}<small>{n}</small>{lf.pad === name && <Check className="ck" aria-hidden />}
+                  {group && <em>{group}</em>}<small>{n}</small>{name === null && on(null) && <Check className="ck" aria-hidden />}
                 </button>
               </li>
             );
+            const label = picked.length === 0 ? 'All launchpads' : picked.length === 1 ? picked[0]![0] : picked.length === 2 ? `${picked[0]![0]} + ${picked[1]![0]}` : `${picked.length} launchpads`;
             return (
               <div className="db-padsel" ref={padRef}>
-                <button type="button" className={`db-padsel-btn ${lf.pad ? 'on' : ''}`} onClick={() => setPadOpen((o) => !o)} aria-haspopup="listbox" aria-expanded={padOpen} aria-label="Choose a launchpad">
-                  {cur ? padIcon(cur[1]) : <Layers aria-hidden />}<span>{cur ? cur[0] : 'All launchpads'}</span><small>{cur ? cur[2] : total}</small><ChevronDown className="cv" aria-hidden />
+                <button type="button" className={`db-padsel-btn ${picked.length ? 'on' : ''}`} onClick={() => setPadOpen((o) => !o)} aria-haspopup="listbox" aria-expanded={padOpen} aria-label="Choose launchpads">
+                  {picked.length ? <span className="db-padstack">{picked.slice(0, 3).map(([n, p]) => <span key={n}>{padIcon(p)}</span>)}</span> : <Layers aria-hidden />}<span>{label}</span><small>{shown}</small><ChevronDown className="cv" aria-hidden />
                 </button>
                 {padOpen && (
-                  <ul className="db-padsel-menu" role="listbox" aria-label="Launchpads">
+                  <ul className="db-padsel-menu" role="listbox" aria-multiselectable="true" aria-label="Launchpads">
                     {item(null, null, total)}
                     {padsSeen.map(([name, pad, n]) => item(name, pad, n, feedPads.includes(name) ? undefined : 'pairs'))}
                   </ul>
