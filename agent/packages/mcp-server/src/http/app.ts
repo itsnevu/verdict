@@ -250,7 +250,7 @@ export function buildApp(svc: QuarnService, o: { trustProxyHops?: number; accoun
     return reply.code(out.ok ? 200 : out.status).send(renderPage({ address: q.address, result: out }));
   });
 
-  app.setNotFoundHandler((req, reply) => reply.code(404).send({ error: { code: 'NOT_FOUND', message: `${req.method} ${req.url} does not exist`, retryable: false, fix: 'lihat README: GET /v1/scan/:address, POST /mcp' }, _meta: meta({ costUnits: 0 }), nextActions: [] }));
+  app.setNotFoundHandler((req, reply) => reply.code(404).send({ error: { code: 'NOT_FOUND', message: `${req.method} ${req.url} does not exist`, retryable: false, fix: 'see the README: GET /v1/scan/:address, POST /mcp' }, _meta: meta({ costUnits: 0 }), nextActions: [] }));
   app.setErrorHandler((err: { statusCode?: number; message?: string }, _req, reply) => {
     const bad = (err.statusCode ?? 500) < 500;
     const e = bad ? errors.validation(err.message ?? 'bad request') : errors.internal();
