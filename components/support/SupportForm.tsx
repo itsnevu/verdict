@@ -94,8 +94,8 @@ export default function SupportForm() {
           </div>
           <label className="sp-l">Subject<input value={d.subject} onChange={set('subject')} maxLength={120} placeholder="e.g. Scan shows the wrong liquidity" /></label>
           <label className="sp-l">What happened?<textarea value={d.body} onChange={set('body')} maxLength={4000} rows={6} placeholder="What you did, what you expected, what you got." /></label>
-          <label className="sp-l">Token address <small>optional</small><input value={d.token} onChange={set('token')} maxLength={42} placeholder="0x…" spellCheck={false} /></label>
-          <label className="sp-l">How to reach you <small>optional</small><input value={d.contact} onChange={set('contact')} maxLength={120} placeholder="Telegram or X handle" /></label>
+          <label className="sp-l"><span>Token address <small>optional</small></span><input value={d.token} onChange={set('token')} maxLength={42} placeholder="0x…" spellCheck={false} /></label>
+          <label className="sp-l"><span>How to reach you <small>optional</small></span><input value={d.contact} onChange={set('contact')} maxLength={120} placeholder="Telegram or X handle" /></label>
           <button type="submit" className="auth-btn primary" disabled={busy} aria-busy={busy}>
             {busy ? <Loader2 className="auth-spin" aria-hidden /> : signedIn === false ? <Wallet aria-hidden /> : <Send aria-hidden />}
             {busy ? 'Sending…' : signedIn === false ? 'Sign in with wallet to send' : 'Send ticket'}
