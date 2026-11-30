@@ -8,6 +8,8 @@ const PUBLIC = [
   /^\/api\/quarn\/(market|scan|tokens|tool|img)(\/|$|\?)/,
 ]
 const SESSION_COOKIE = 'qrn_sess'
+// HTTP libraries and automation: never a person on the dashboard
+const BOT_UA = /\b(curl|wget|python-requests|python-urllib|aiohttp|httpx|go-http-client|node-fetch|undici|axios|okhttp|java\/|libwww|scrapy|headlesschrome|phantomjs|puppeteer|playwright|selenium)\b/i
 // dashboard pages besides the overview, at the root of app.* (files in app/(dash)/app/)
 const DASH_PAGES = new Set(['/keys', '/usage'])
 
@@ -45,6 +47,16 @@ export async function middleware(req: NextRequest) {
       return NextResponse.json({ ok: false, error: 'unauthorized' }, { status: 401 })
     }
     return NextResponse.next()
+  }
+
+  // bots and scripts: /api/quarn/* only serves this site's own pages (agents, the CLI and the extension use /mcp).
+  // A scripted client (curl, python, headless browser) or a page on another site is turned away before any work.
+  if (pathname.startsWith('/api/quarn/')) {
+    const ua = req.headers.get('user-agent') ?? ''
+    const site = req.headers.get('sec-fetch-site')
+    if (!ua || BOT_UA.test(ua) || site === 'cross-site') {
+      return NextResponse.json({ ok: false, error: 'not allowed' }, { status: 403 })
+    }
   }
 
   if (pathname.startsWith('/api/quarn/') && !PUBLIC.some((r) => r.test(pathname))) {

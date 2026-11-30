@@ -153,7 +153,8 @@ switch_site() {
   fi
   echo "$SHA" >> "$ROOT/history-site"
   # warm the landing demo so the first visitor does not wait on a chain read
-  curl -s -o /dev/null --max-time 90 "http://127.0.0.1:$SITE_PORT/api/quarn/demo" 9>&- &
+  # (own user agent: middleware.ts turns away curl's default one on /api/quarn/*)
+  curl -s -o /dev/null --max-time 90 -A "quarn-deploy-warmup" "http://127.0.0.1:$SITE_PORT/api/quarn/demo" 9>&- &
 }
 
 # ---------- api (docker: api, worker, postgres, redis) ----------
