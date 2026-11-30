@@ -57,8 +57,8 @@ export function parseDexScreener(body: unknown, address: string, chainId: string
   const mc = num(p.marketCap) ?? num(p.fdv);
   const liq = num(p.liquidity?.usd);
   if (mc === null || liq === null) return null;
-  const buys = num(p.txns?.h24?.buys) ?? 0;
-  const sells = num(p.txns?.h24?.sells) ?? 0;
+  const buys = num(p.txns?.h24?.buys);
+  const sells = num(p.txns?.h24?.sells);
   const created = num(p.pairCreatedAt);
   return {
     symbol: typeof p.baseToken?.symbol === 'string' ? p.baseToken.symbol : null,
@@ -68,9 +68,9 @@ export function parseDexScreener(body: unknown, address: string, chainId: string
     priceUsd: num(p.priceUsd),
     mcUsd: mc,
     liqUsd: liq,
-    vol6hUsd: num(p.volume?.h6) ?? 0,
-    vol24hUsd: num(p.volume?.h24) ?? 0,
-    tx24h: buys + sells,
+    vol6hUsd: num(p.volume?.h6),
+    vol24hUsd: num(p.volume?.h24),
+    tx24h: buys !== null && sells !== null ? buys + sells : null,
     buys24h: buys,
     sells24h: sells,
     uniqueWallets24h: null, // DexScreener does not expose unique makers on the public API

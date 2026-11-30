@@ -1,0 +1,67 @@
+import type { SourceMethod, SourceStatus, TokenInputs } from '../types.js';
+import { SIGNALS } from './signals.js';
+
+/**
+ * Why each signal has (or lacks) a value, so a reader can tell a flaky source from token behaviour:
+ * - ok             the signal was computed
+ * - no_data        every source it needs answered, the token just has nothing to measure yet (no sells, no pair age, ...)
+ * - source_failed  a source it needs failed or timed out (see `errors`); the signal was left out, never counted as 0
+ * - partial        a source answered with incomplete data and the value could not be computed from it
+ * - stale          computed, but from market data older than STALE_MS
+ */
+export type InputStatus = 'ok' | 'no_data' | 'source_failed' | 'partial' | 'stale';
+
+export interface ManifestSource { name: string; method: SourceMethod | string; fetchedAt: string; complete: boolean; error?: string }
+export interface ManifestRow {
+  signal: string;
+  status: InputStatus;
+  /** the raw input value the engine used (null when it had none) */
+  value: number | null;
+  /** what the engine did: used the value, or left the signal out and spread its weight over the others. Never read as 0. */
+  handling: 'used' | 'dropped_reweighted';
+  needs: readonly SourceMethod[];
+  /** when the freshest answer this signal relies on was fetched (null when nothing answered) */
+  fetchedAt: string | null;
+  sources: ManifestSource[];
+  errors: string[];
+}
+export interface InputManifest {
+  evaluatedAt: string;
+  /** the rule for a missing input, stated once so a reader never has to guess */
+  policy: string;
+  signals: ManifestRow[];
+  /** every source call made while collecting the inputs, in order */
+  sources: ManifestSource[];
+  summary: { ok: number; noData: number; sourceFailed: number; partial: number; stale: number };
+}
+
+const STALE_MS = 120_000;
+export const POLICY = 'Each source call is retried with backoff. A signal whose input still failed, timed out or does not exist is dropped and its weight is spread over the signals that have data; it is never counted as 0. confidence falls with every failed source.';
+
+export function inputManifest(i: TokenInputs): InputManifest {
+  const calls: ManifestSource[] = i.sources.map((s: SourceStatus) => ({ name: s.name, method: s.method, fetchedAt: s.fetchedAt, complete: s.complete, ...(s.error ? { error: s.error } : {}) }));
+  const marketStale = !!i.marketFetchedAt && Date.parse(i.now) - Date.parse(i.marketFetchedAt) > STALE_MS;
+
+  const signals: ManifestRow[] = SIGNALS.map((s) => {
+    const raw = s.compute(i);
+    const used = calls.filter((c) => s.needs.includes(c.method as SourceMethod));
+    const errors = [...new Set(used.filter((c) => c.error && !c.complete).map((c) => `${c.name}.${c.method}: ${c.error}`))];
+    const answered = used.filter((c) => !c.error || c.complete);
+    const fetchedAt = answered.map((c) => c.fetchedAt).sort().at(-1) ?? null;
+    // a method counts as failed when no source answered it completely and at least one errored
+    const failed = s.needs.some((m) => {
+      const forM = used.filter((c) => c.method === m);
+      return forM.length > 0 && !forM.some((c) => c.complete) && forM.some((c) => c.error);
+    });
+    const allComplete = s.needs.every((m) => used.some((c) => c.method === m && c.complete));
+    let status: InputStatus;
+    if (raw !== null) status = marketStale && s.needs.includes('getMarket') ? 'stale' : 'ok';
+    else if (failed) status = 'source_failed';
+    else if (allComplete || used.length === 0) status = 'no_data';
+    else status = 'partial';
+    return { signal: s.key, status, value: raw === null ? null : Math.round(raw * 1e4) / 1e4, handling: raw === null ? 'dropped_reweighted' : 'used', needs: s.needs, fetchedAt, sources: used, errors };
+  });
+
+  const n = (st: InputStatus) => signals.filter((r) => r.status === st).length;
+  return { evaluatedAt: i.now, policy: POLICY, signals, sources: calls, summary: { ok: n('ok'), noData: n('no_data'), sourceFailed: n('source_failed'), partial: n('partial'), stale: n('stale') } };
+}

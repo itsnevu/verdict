@@ -25,7 +25,7 @@ export async function seed(store: Store, now = new Date(), log: (m: string) => v
       const drift = f.market ? 1 + ((48 - h) / 48) * (f.address.endsWith('a001') ? 0.15 : -0.35) : 1;
       const i: TokenInputs = {
         ...f, now: at(h), marketFetchedAt: at(h),
-        market: f.market ? { ...f.market, vol6hUsd: f.market.vol6hUsd * drift, liqUsd: f.market.liqUsd * Math.max(0.3, drift) } : null,
+        market: f.market ? { ...f.market, vol6hUsd: f.market.vol6hUsd === null ? null : f.market.vol6hUsd * drift, liqUsd: f.market.liqUsd * Math.max(0.3, drift) } : null,
       };
       const v = evaluate(i);
       await store.saveScan({ inputs: i, rating: v, brief: buildBrief(v, i), ts: i.now });

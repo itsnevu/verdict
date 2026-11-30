@@ -31,7 +31,7 @@ export function buildBrief(v: Rating, i: TokenInputs): string {
     lines.push(`No volume in 24h${age !== null ? ` after ${age}h on market` : ''}, the token has stopped trading.`);
   } else if (has('PUMP_EXHAUSTED') && r.vol_mc != null && r.vol_trend != null) {
     lines.push(`6h volume is ${x(r.vol_mc)} market cap but the pace fell ${pct(1 - r.vol_trend)} against 24h, a pump running out of buyers.`);
-  } else if (has('MC_COLLAPSED') && m) {
+  } else if (has('MC_COLLAPSED') && m && m.vol24hUsd !== null) {
     lines.push(`24h volume is ${x(m.vol24hUsd / m.mcUsd)} market cap, the market value has collapsed.`);
   } else if (v.overrides.some((o) => o.rule === 'honeypot_or_sell_fail')) {
     lines.push('A simulated sell fails, the token behaves like a honeypot.');

@@ -68,7 +68,7 @@ export async function tick(svc: QuarnService, o: WorkerOpts = {}) {
           fired.push({ address, kind: 'STOP_LOSS', key, delivered: ok ? 1 : 0 });
         }
       }
-      const idle = (r.inputs.market?.vol6hUsd ?? 0) === 0;
+      const idle = r.inputs.market?.vol6hUsd === 0; // unknown volume is not idle
       const wait = idle ? (o.idleMinutes ?? 10) * 60_000 : interval;
       const jitter = Math.round((rnd() - 0.5) * 0.2 * wait);
       await svc.store.setNextPoll(address, new Date(now.getTime() + wait + jitter).toISOString());

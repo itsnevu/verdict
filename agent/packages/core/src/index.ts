@@ -3,6 +3,7 @@ export * from './score/clamp.js';
 export * from './score/signals.js';
 export * from './score/engine.js';
 export * from './score/brief.js';
+export * from './score/manifest.js';
 export * from './sources/retry.js';
 export * from './sources/mock.js';
 export * from './sources/dexscreener.js';

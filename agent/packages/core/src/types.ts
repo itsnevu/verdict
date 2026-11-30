@@ -14,11 +14,12 @@ export interface MarketData {
   priceUsd: number | null;
   mcUsd: number;
   liqUsd: number;
-  vol6hUsd: number;
-  vol24hUsd: number;
-  tx24h: number;
-  buys24h: number;
-  sells24h: number;
+  /** null = the source did not report it (never coerced to 0: a missing field is not "no trading") */
+  vol6hUsd: number | null;
+  vol24hUsd: number | null;
+  tx24h: number | null;
+  buys24h: number | null;
+  sells24h: number | null;
   uniqueWallets24h: number | null;
   pairCreatedAt: string | null; // ISO UTC
 }

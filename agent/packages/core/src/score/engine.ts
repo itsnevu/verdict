@@ -98,7 +98,7 @@ export function evaluate(i: TokenInputs, engineVersion = ENGINE_VERSION): Rating
   const volMc = raws.vol_mc ?? null;
   const volTrend = raws.vol_trend ?? null;
   if (volMc !== null && volTrend !== null && volMc > 3 && volTrend < 0.5) flags.add('PUMP_EXHAUSTED');
-  if (m && m.mcUsd > 0 && m.vol24hUsd > 10 * m.mcUsd) flags.add('MC_COLLAPSED');
+  if (m && m.mcUsd > 0 && m.vol24hUsd !== null && m.vol24hUsd > 10 * m.mcUsd) flags.add('MC_COLLAPSED');
   if (m && m.mcUsd > 0 && m.liqUsd < 0.05 * m.mcUsd) flags.add('THIN');
   const top10 = raws.top10_share ?? null;
   if (top10 !== null && top10 > 0.7) flags.add('INSIDER_HEAVY');

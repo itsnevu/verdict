@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { rpcContext } from '../rpc/client.js';
 import {
-  SIGNALS, TOOLS, QuarnError, inputsHash, toOracleRating, checkActions, errors, meta, normAddress, scanNextActions, tokenName, trustScore,
+  SIGNALS, TOOLS, QuarnError, inputsHash, toOracleRating, checkActions, errors, meta, normAddress, scanNextActions, tokenName, trustScore, inputManifest,
   type Envelope, type ErrorEnvelope, type Label, type NextAction, type ToolName,
 } from '@quarn/core';
 import { sha, type QuarnService } from '../service.js';
@@ -39,14 +39,14 @@ interface ToolDef<S extends z.ZodTypeAny> {
 const def = <S extends z.ZodTypeAny>(d: ToolDef<S>) => d;
 
 const scanEnvelope = (r: Awaited<ReturnType<QuarnService['scan']>>) => ({
-  _meta: { fetchedAt: r.inputs.now, sources: r.sources, confidence: r.rating.confidence, degraded: r.sources.some((s) => !s.complete) },
+  _meta: { fetchedAt: r.inputs.now, sources: r.sources, confidence: r.rating.confidence, degraded: r.sources.some((s) => !s.complete), inputs: inputManifest(r.inputs).summary },
 });
 
 export const TOOL_DEFS = [
   def({
     name: 'quarn_scan_token',
     description:
-      'Judge whether a token is still alive before you act on it. Returns a deterministic score 0-100, label (HEALTHY, WATCH, DECAYING, COLLAPSING, DEAD), confidence, flags and the full signal breakdown. ' +
+      'Judge whether a token is still alive before you act on it. Returns a deterministic score 0-100, label (HEALTHY, WATCH, DECAYING, COLLAPSING, DEAD), confidence, flags and the full signal breakdown, plus an input manifest (per signal: ok, no_data, source_failed, partial or stale, with fetchedAt and source errors) so a failed source is never mistaken for token behaviour. ' +
       'Use once right before deciding to enter or hold. Do NOT call it repeatedly to monitor a token; use quarn_watch_token instead. ' +
       'If you only need a sentence to forward to a human, use quarn_agent_brief (0.2 units). Cost: 1 unit. Results are cached 45s.',
     input: z.object({ address: addr }),
@@ -56,7 +56,7 @@ export const TOOL_DEFS = [
       const onchain = await readOnchain(svc, r.rating.address, r.inputs);
       const next = scanNextActions(r.rating);
       if (onchain && !onchain.matchesCurrent && svc.oracle?.writable) next.push({ tool: 'quarn_attest_token', reason: 'record this rating onchain so other agents and contracts can verify it', args: { address: r.rating.address, idempotencyKey: `attest-${r.rating.address}-${Date.parse(r.inputs.now)}` } });
-      return { data: { ...r.rating, cached: r.cached, ...(onchain ? { onchain } : {}) }, brief: r.brief, nextActions: next, ...scanEnvelope(r) };
+      return { data: { ...r.rating, cached: r.cached, inputs: inputManifest(r.inputs), ...(onchain ? { onchain } : {}) }, brief: r.brief, nextActions: next, ...scanEnvelope(r) };
     },
   }),
   def({
@@ -125,7 +125,7 @@ export const TOOL_DEFS = [
       const brief = a.signal
         ? `${a.signal}: raw ${rows[0]?.raw ?? 'not available'}, signal score ${rows[0]?.score ?? '-'}, contributes ${rows[0]?.contribution ?? 0} of base score ${r.rating.baseScore}.`
         : `Base score ${r.rating.baseScore}, final ${r.rating.score}. Weakest contribution ${top?.signal ?? '-'} (${top?.contribution ?? 0}). ${r.rating.overrides.length} override(s) applied.`;
-      return { data: { address: r.rating.address, score: r.rating.score, baseScore: r.rating.baseScore, breakdown: rows, overrides: r.rating.overrides, missingSignals: r.rating.missingSignals }, brief, nextActions: checkActions([{ tool: 'quarn_token_history', reason: 'see whether this signal is getting worse', args: { address: r.rating.address, hours: 24 } }]), ...scanEnvelope(r) };
+      return { data: { address: r.rating.address, score: r.rating.score, baseScore: r.rating.baseScore, breakdown: rows, overrides: r.rating.overrides, missingSignals: r.rating.missingSignals, inputs: inputManifest(r.inputs) }, brief, nextActions: checkActions([{ tool: 'quarn_token_history', reason: 'see whether this signal is getting worse', args: { address: r.rating.address, hours: 24 } }]), ...scanEnvelope(r) };
     },
   }),
   def({

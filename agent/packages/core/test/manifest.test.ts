@@ -1,0 +1,58 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { evaluate, inputManifest, parseDexScreener, type TokenInputs } from '@quarn/core';
+
+const fx = (n: string): TokenInputs =>
+  JSON.parse(readFileSync(fileURLToPath(new URL(`../../../test/fixtures/${n}.json`, import.meta.url)), 'utf8'));
+const row = (m: ReturnType<typeof inputManifest>, k: string) => m.signals.find((s) => s.signal === k)!;
+
+describe('input manifest: a failed source is never read as token behaviour', () => {
+  it('marks signals whose source errored as source_failed, dropped and reweighted, with the error', () => {
+    const m = inputManifest(fx('degraded')); // holder source down, market fine
+    const top10 = row(m, 'top10_share');
+    expect(top10).toMatchObject({ status: 'source_failed', value: null, handling: 'dropped_reweighted' });
+    expect(top10.errors.join(' ')).toMatch(/holder source down/);
+    const liq = row(m, 'liq_ratio');
+    expect(liq).toMatchObject({ status: 'ok', handling: 'used', value: 0.2 });
+    expect(liq.fetchedAt).toBe('2026-11-16T12:00:00.000Z');
+    expect(m.summary.sourceFailed).toBeGreaterThan(0);
+    expect(m.policy).toMatch(/never counted as 0/);
+  });
+
+  it('a source that answered but has nothing to measure is no_data, not source_failed', () => {
+    const i = fx('degraded');
+    i.market = { ...i.market!, sells24h: 0, buys24h: 0 };
+    i.sources = i.sources.map((s) => ({ ...s, complete: true, error: undefined }));
+    expect(row(inputManifest(i), 'buy_sell_ratio')).toMatchObject({ status: 'no_data', handling: 'dropped_reweighted' });
+  });
+
+  it('market data older than 2 minutes is flagged stale', () => {
+    const i = fx('degraded');
+    i.marketFetchedAt = '2026-11-16T11:50:00.000Z';
+    expect(row(inputManifest(i), 'liq_ratio').status).toBe('stale');
+  });
+});
+
+describe('missing market fields stay null (a timeout or cut-off response is not zero volume)', () => {
+  const pair = (extra: Record<string, unknown>) => ({
+    pairs: [{ chainId: 'elysium', baseToken: { address: '0xabc0000000000000000000000000000000000001', symbol: 'T' }, marketCap: 100000, liquidity: { usd: 20000 }, pairCreatedAt: Date.parse('2026-11-01T00:00:00Z'), ...extra }],
+  });
+
+  it('the parser keeps volume and trade counts null when the source left them out', () => {
+    const m = parseDexScreener(pair({}), '0xabc0000000000000000000000000000000000001', 'elysium')!;
+    expect(m).toMatchObject({ vol6hUsd: null, vol24hUsd: null, buys24h: null, sells24h: null, tx24h: null });
+  });
+
+  it('an old token with unknown volume is not called DEAD; with real zero volume it is', () => {
+    const base = fx('degraded');
+    const unknown = { ...base, market: { ...base.market!, vol6hUsd: null, vol24hUsd: null } };
+    const r1 = evaluate(unknown);
+    expect(r1.label).not.toBe('DEAD');
+    expect(r1.overrides.some((o) => o.rule === 'no_volume_24h_and_age_gt_24h')).toBe(false);
+    expect(row(inputManifest(unknown), 'vol_mc').handling).toBe('dropped_reweighted');
+
+    const zero = { ...base, market: { ...base.market!, vol6hUsd: 0, vol24hUsd: 0 } };
+    expect(evaluate(zero).label).toBe('DEAD');
+  });
+});
