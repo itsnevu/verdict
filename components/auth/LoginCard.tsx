@@ -37,9 +37,9 @@ const ERR: Record<string, string> = {
   API_UNAVAILABLE: 'The Quarn API is not reachable right now. Try again in a minute.',
 };
 
-// public launch, same moment as PUBLIC_OPEN_AT on the API (19:00 WIB): from then on no invite talk on this page.
+// public launch, same moment as PUBLIC_OPEN_AT on the API (already passed: public from the deploy on): from then on no invite talk on this page.
 // The API decides who may sign up; this only changes the copy.
-const PUBLIC_OPEN_AT = Date.parse('2026-11-30T12:00:00Z');
+const PUBLIC_OPEN_AT = Date.parse('2026-11-30T00:00:00Z');
 
 const isMobile = () => /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
 
