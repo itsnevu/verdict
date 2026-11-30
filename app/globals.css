@@ -1202,7 +1202,8 @@ code, pre, kbd, samp, .codeblock, .code { font-family: var(--font-mono), "IBM Pl
 
 /* support (app.quarn.xyz/support) */
 .sp-page { align-items: flex-start; padding: 40px 16px; }
-.sp { width: min(100%, 520px); display: grid; gap: 20px; text-align: center; margin: 0 auto; }
+.sp { position: relative; z-index: 1; width: min(100%, 520px); display: grid; gap: 20px; text-align: center; margin: 0 auto; }
+.sp-form { padding: 20px; border-radius: 14px; border: 1px solid var(--border-line); background: rgba(13, 10, 26, .72); backdrop-filter: blur(8px); }
 .sp-form { display: grid; gap: 14px; text-align: left; }
 .sp-kinds { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
 .sp-kinds button { height: 34px; border-radius: var(--r-md); border: 1px solid var(--border-line); background: rgba(255, 255, 255, .025); color: var(--text-soft); font: 500 13px/1 var(--sans); }
