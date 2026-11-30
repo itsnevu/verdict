@@ -1199,3 +1199,29 @@ code, pre, kbd, samp, .codeblock, .code { font-family: var(--font-mono), "IBM Pl
 .hero-trust .logo-row .brand-mask:hover { color: var(--text-primary); }
 .sk-l small .brand-mask { width: 11px !important; height: 11px !important; opacity: .7; }
 .cm-tok-sub .brand-mask { flex: none; color: var(--text-soft); }
+
+/* support (app.quarn.xyz/support) */
+.sp-page { align-items: flex-start; padding: 40px 16px; }
+.sp { width: min(100%, 520px); display: grid; gap: 20px; text-align: center; margin: 0 auto; }
+.sp-form { display: grid; gap: 14px; text-align: left; }
+.sp-kinds { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.sp-kinds button { height: 34px; border-radius: var(--r-md); border: 1px solid var(--border-line); background: rgba(255, 255, 255, .025); color: var(--text-soft); font: 500 13px/1 var(--sans); }
+.sp-kinds button.on { border-color: var(--accent); color: var(--text-primary); background: rgba(167, 139, 250, .12); }
+.sp-l { display: grid; gap: 6px; font: 500 12.5px/1.2 var(--sans); color: var(--text-soft); }
+.sp-l small { color: var(--text-dim); font-weight: 400; margin-left: 4px; }
+.sp-l input, .sp-l textarea { width: 100%; padding: 10px 12px; border-radius: var(--r-md); border: 1px solid var(--border-line); background: rgba(255, 255, 255, .025); color: var(--text-primary); font: 400 14px/1.45 var(--sans); outline: 0; resize: vertical; }
+.sp-l input:focus, .sp-l textarea:focus { border-color: var(--accent); }
+.sp-note { font-size: 12.5px; }
+.sp-done { display: flex; align-items: center; gap: 12px; padding: 14px; border-radius: var(--r-md); border: 1px solid var(--border-line); text-align: left; flex-wrap: wrap; }
+.sp-done svg { width: 20px; height: 20px; color: var(--accent); flex: none; }
+.sp-done div { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.sp-done span { color: var(--text-muted); font-size: 13px; }
+.sp-list { display: grid; gap: 10px; text-align: left; }
+.sp-list h2 { font: 600 15px/1.3 var(--display); color: var(--text-primary); }
+.sp-t { padding: 12px; border-radius: var(--r-md); border: 1px solid var(--border-line); display: grid; gap: 8px; }
+.sp-t.closed { opacity: .55; }
+.sp-t header { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.sp-t header b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; color: var(--text-primary); }
+.sp-kind, .sp-st { font: 500 11px/1 var(--sans); padding: 4px 7px; border-radius: 999px; border: 1px solid var(--border-line); color: var(--text-muted); flex: none; }
+.sp-t p { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13.5px; color: var(--text-soft); }
+.sp-t footer { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 12px; color: var(--text-dim); align-items: center; }

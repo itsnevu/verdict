@@ -52,6 +52,12 @@ CREATE TABLE IF NOT EXISTS sessions (
   id TEXT PRIMARY KEY, wallet TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL
 );
 -- signing a phone in from a signed-in computer (QR). Only hashes of the QR code and of the phone's claim secret are kept.
+-- support tickets and feedback from signed-in wallets (app.quarn.xyz/support)
+CREATE TABLE IF NOT EXISTS support_tickets (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, wallet TEXT NOT NULL, kind TEXT NOT NULL, subject TEXT NOT NULL, body TEXT NOT NULL,
+  token TEXT, contact TEXT, status TEXT NOT NULL DEFAULT 'open', created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS support_tickets_wallet ON support_tickets (wallet, created_at);
 CREATE TABLE IF NOT EXISTS pairings (
   id TEXT PRIMARY KEY, code_hash TEXT NOT NULL UNIQUE, wallet TEXT NOT NULL, desktop_sid TEXT NOT NULL,
   status TEXT NOT NULL, claim_hash TEXT UNIQUE, device TEXT, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL

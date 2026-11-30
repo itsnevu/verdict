@@ -75,7 +75,7 @@ export async function middleware(req: NextRequest) {
   // login, phone sign-in and the dashboard live only on app.*: quarn.xyz/login → app.quarn.xyz/login (same for docs.* and previews)
   // Not for localhost or an IP: app.*'s own rewrite to /app comes back through here as a request to localhost:3010,
   // and redirecting that sent signed-in visitors to app.localhost:3010.
-  if (sub !== 'app' && (pathname === '/login' || pathname === '/pair' || isDash) && !/^(\d+\.\d+\.\d+\.\d+|localhost)$/.test(host)) {
+  if (sub !== 'app' && (pathname === '/login' || pathname === '/pair' || pathname === '/support' || isDash) && !/^(\d+\.\d+\.\d+\.\d+|localhost)$/.test(host)) {
     const full = req.headers.get('host') ?? ''
     const base = sub === 'docs' ? full.slice('docs.'.length) : full
     const proto = req.headers.get('x-forwarded-proto') ?? req.nextUrl.protocol.replace(':', '')
