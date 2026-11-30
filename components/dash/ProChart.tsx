@@ -1,5 +1,6 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { DevTrade, Marks, Tweet } from '@/lib/marks';
 import { createChart, CrosshairMode, PriceScaleMode, type IChartApi, type ISeriesApi, type Logical, type UTCTimestamp } from 'lightweight-charts';
 import { fitBars, localTick, localTime } from './chartTime';
 import {
@@ -50,11 +51,8 @@ const usd = (n: number) => `$${f(n)}`;
 const ago = (t: number) => { const s = Math.max(0, (Date.now() - t) / 1000); return s < 60 ? `${Math.round(s)}s` : s < 3600 ? `${Math.round(s / 60)}m` : s < 86400 ? `${Math.round(s / 3600)}h` : `${Math.round(s / 86400)}d`; };
 const shortA = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 
-type DevTrade = { t: number; side: 'buy' | 'sell'; tokens: number; tx: string };
-type Tweet = { id: string; t: number; text: string; author: { name: string; username: string; avatar: string | null; followers: number | null } };
-type Marks = { dev: { address: string; holdsPct: number | null; tokensBought: number; tokensSold: number } | null; trades: DevTrade[]; paid: { since: number } | null; tweets: Tweet[]; x: boolean };
 type Pin =
-  | { kind: 'dev'; key: string; x: number; y: number; side: 'buy' | 'sell'; trades: DevTrade[]; usd: number | null; mc: number | null; t: number }
+  | { kind: 'dev'; key: string; x: number; y: number; side: 'buy' | 'sell'; own: boolean; trades: DevTrade[]; usd: number | null; mc: number | null; t: number }
   | { kind: 'paid'; key: string; x: number; y: number; t: number }
   | { kind: 'x'; key: string; x: number; y: number; tweet: Tweet };
 const sma = (xs: number[], n: number) => xs.map((_, i) => (i + 1 < n ? null : xs.slice(i + 1 - n, i + 1).reduce((a, b) => a + b, 0) / n));
@@ -381,8 +379,10 @@ export default function ProChart({ chain, pool, token, sym, quote, quoteAddr, qu
   const pxUsd = (k: Candle) => (quoteUsd ? k.c * quoteUsd : null);
   let devNet: number | null = null;
   if (marks && cc && ms && ks.length && !hidden) {
-    const barOf = (t: number) => {
-      if (t < ks[0]!.t || t >= ks[ks.length - 1]!.t + ivMs) return null;
+    // early: a trade from before the first candle sits on it (the chart's history can be shorter than the chain's)
+    const barOf = (t: number, early = false) => {
+      if (t >= ks[ks.length - 1]!.t + ivMs) return null;
+      if (t < ks[0]!.t) return early ? ks[0]! : null;
       let lo = 0, hi = ks.length - 1;
       while (lo < hi) { const m = (lo + hi + 1) >> 1; if (ks[m]!.t <= t) lo = m; else hi = m - 1; }
       return ks[lo]!;
@@ -391,12 +391,12 @@ export default function ProChart({ chain, pool, token, sym, quote, quoteAddr, qu
     const above = new Map<number, number>(); // stacked pins over one candle
     const up = (k: Candle) => { const n = above.get(k.t) ?? 0; above.set(k.t, n + 1); const p = at(k, k.h); return p ? { x: p.x, y: p.y - 14 - n * 24 } : null; };
     if (show.dev) {
-      const groups = new Map<string, { k: Candle; side: 'buy' | 'sell'; trades: DevTrade[] }>();
+      const groups = new Map<string, { k: Candle; side: 'buy' | 'sell'; own: boolean; trades: DevTrade[] }>();
       let net = 0, priced = true;
       for (const tr of marks.trades) {
-        const k = barOf(tr.t); if (!k) continue;
-        const key = `${k.t}:${tr.side}`;
-        const g = groups.get(key) ?? { k, side: tr.side, trades: [] };
+        const k = barOf(tr.t, true); if (!k) continue;
+        const key = `${k.t}:${tr.side}:${tr.own ? 'd' : 'c'}`;
+        const g = groups.get(key) ?? { k, side: tr.side, own: tr.own, trades: [] };
         g.trades.push(tr); groups.set(key, g);
         const p = pxUsd(k); if (p === null) priced = false; else net += (tr.side === 'sell' ? 1 : -1) * tr.tokens * p;
       }
@@ -405,7 +405,7 @@ export default function ProChart({ chain, pool, token, sym, quote, quoteAddr, qu
         const pos = g.side === 'sell' ? up(g.k) : (() => { const p = at(g.k, g.k.l); return p ? { x: p.x, y: p.y + 14 } : null; })();
         if (!pos) continue;
         const p = pxUsd(g.k), tokens = g.trades.reduce((s, x) => s + x.tokens, 0);
-        pins.push({ kind: 'dev', key: `d${key}`, ...pos, side: g.side, trades: g.trades, usd: p === null ? null : tokens * p, mc: p !== null && mcapPerPrice ? p * mcapPerPrice : null, t: g.trades[g.trades.length - 1]!.t });
+        pins.push({ kind: 'dev', key: `d${key}`, ...pos, side: g.side, own: g.own, trades: g.trades, usd: p === null ? null : tokens * p, mc: p !== null && mcapPerPrice ? p * mcapPerPrice : null, t: g.trades[g.trades.length - 1]!.t });
       }
     }
     if (show.paid && marks.paid) { const k = barOf(marks.paid.since); const pos = k && up(k); if (pos) pins.push({ kind: 'paid', key: 'paid', ...pos, t: marks.paid.since }); }
@@ -418,15 +418,19 @@ export default function ProChart({ chain, pool, token, sym, quote, quoteAddr, qu
     const when = (t: number) => new Date(t).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
     if (p.kind === 'dev') {
       const tokens = p.trades.reduce((s, x) => s + x.tokens, 0);
+      const wallets = [...new Set(p.trades.map((x) => x.wallet))];
+      const dv = marks!.dev;
       return (
         <div className="pc-card" style={style} role="tooltip">
-          <div className="pc-card-h"><span className="pc-pin d static">D</span><div><b>Dev</b><small>{shortA(marks!.dev?.address ?? '')} · creator wallet</small></div></div>
+          <div className="pc-card-h"><span className={`pc-pin d static ${p.own ? '' : 'cl'}`}>D</span><div><b>{p.own ? 'Dev' : 'Dev cluster'}</b><small>{wallets.length === 1 ? shortA(wallets[0]!) : `${wallets.length} wallets`} · {p.own ? 'creator wallet' : 'bundled or funded by the dev'}</small></div></div>
+          {wallets.length > 1 && <div className="pc-card-wallets">{wallets.slice(0, 4).map((w) => <span key={w}>{shortA(w)}</span>)}{wallets.length > 4 && <span>+{wallets.length - 4}</span>}</div>}
           <div className={`pc-card-trade ${p.side}`}><span>{p.side === 'sell' ? '↘ SOLD' : '↗ BOUGHT'}</span><b>{p.usd !== null ? usd(p.usd) : `${f(tokens)} ${sym}`}</b></div>
           <div className="pc-card-meta"><span>{when(p.t)}</span><span>{p.trades.length} trade{p.trades.length > 1 ? 's' : ''}{p.mc !== null ? ` @ MC ${usd(p.mc)}` : ''}</span></div>
           <div className="pc-card-stats">
             <span>Dev net flow on chart</span><b className={devNet === null ? '' : devNet >= 0 ? 'up' : 'down'}>{devNet === null ? '—' : `${devNet >= 0 ? '+' : '-'}${usd(Math.abs(devNet))}`}</b>
             <span>Dev trades</span><b>{marks!.trades.length}</b>
-            <span>Dev holds now</span><b>{marks!.dev?.holdsPct === null || marks!.dev?.holdsPct === undefined ? '—' : `${marks!.dev.holdsPct}%`}</b>
+            <span>Dev holds now</span><b>{dv?.holdsPct == null ? '—' : `${dv.holdsPct}%`}</b>
+            {dv && dv.wallets > 1 && <><span>Cluster holds ({dv.wallets} wallets)</span><b>{dv.clusterPct == null ? '—' : `${dv.clusterPct}%`}</b></>}
           </div>
           <small className="pc-card-note">Sells minus buys at each candle&apos;s close. Estimate, not exact PnL.</small>
         </div>
@@ -453,7 +457,7 @@ export default function ProChart({ chain, pool, token, sym, quote, quoteAddr, qu
     const open = hover === p.key;
     const common = { onPointerEnter: () => setHover(p.key), onPointerLeave: () => setHover((h) => (h === p.key ? null : h)), onFocus: () => setHover(p.key), onBlur: () => setHover(null) };
     const style = { left: p.x, top: p.y };
-    if (p.kind === 'dev') return <a key={p.key} className={`pc-pin d ${p.side} ${open ? 'open' : ''}`} style={style} href={`${EXPLORER}/tx/${p.trades[p.trades.length - 1]!.tx}`} target="_blank" rel="noreferrer" aria-label={`Dev ${p.side === 'sell' ? 'sold' : 'bought'}${p.usd !== null ? ` ${usd(p.usd)}` : ''}`} {...common}>D{p.trades.length > 1 && <sup>{p.trades.length}</sup>}</a>;
+    if (p.kind === 'dev') return <a key={p.key} className={`pc-pin d ${p.side} ${p.own ? '' : 'cl'} ${open ? 'open' : ''}`} style={style} href={`${EXPLORER}/tx/${p.trades[p.trades.length - 1]!.tx}`} target="_blank" rel="noreferrer" aria-label={`${p.own ? 'Dev' : 'Dev cluster'} ${p.side === 'sell' ? 'sold' : 'bought'}${p.usd !== null ? ` ${usd(p.usd)}` : ''}`} {...common}>D{p.trades.length > 1 && <sup>{p.trades.length}</sup>}</a>;
     if (p.kind === 'paid') return <span key={p.key} tabIndex={0} className={`pc-pin paid ${open ? 'open' : ''}`} style={style} aria-label="DEX Paid" {...common}>$</span>;
     return <a key={p.key} className={`pc-pin x ${open ? 'open' : ''}`} style={style} href={`https://x.com/${p.tweet.author.username}/status/${p.tweet.id}`} target="_blank" rel="noreferrer" aria-label={`Post by @${p.tweet.author.username}`} {...common}>{p.tweet.author.avatar ? <img src={`/api/quarn/img?u=${encodeURIComponent(p.tweet.author.avatar)}`} alt="" /> : p.tweet.author.name[0]}</a>;
   };

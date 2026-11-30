@@ -9,6 +9,7 @@ import BubbleMap, { type HNode, type HLink, type BundleInfo } from './BubbleMap'
 import TokenPanel, { type MarketFull } from './TokenPanel';
 import { type Candle } from './PriceChart';
 import ProChart from './ProChart';
+import TokenInfoPanel from './TokenInfoPanel';
 import Leaders from './Leaders';
 import { padTokenUrl } from '@/lib/padlinks';
 import Resizer from './Resizer';
@@ -657,6 +658,7 @@ export default function Dashboard() {
           ) : view === 'price' ? (
             <>
               <ProChart key={`${chainKey}:${sel}`} chain={chainKey} token={sel} pool={(live.addr === sel ? live.pool : null) ?? (market as MarketFull | null)?.pair ?? null} quoteAddr={(market as MarketFull | null)?.quoteAddress ?? null} sym={sym} quote={(market as MarketFull | null)?.quote} quoteUsd={market?.priceUsd && (market as MarketFull | null)?.priceNative ? market.priceUsd / (market as MarketFull).priceNative! : null} mcapPerPrice={market?.marketCap && market?.priceUsd ? market.marketCap / market.priceUsd : null} />
+              <TokenInfoPanel key={`ti:${sel}`} token={sel} />
             </>
           ) : <>
           <ScoreChart points={hist ?? []} hours={hours} />

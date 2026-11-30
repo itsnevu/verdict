@@ -1,4 +1,5 @@
 'use client';
+import type { Marks } from '@/lib/marks';
 import { useEffect, useRef, useState } from 'react';
 import { Loader2, ShieldCheck } from 'lucide-react';
 import { q, tool } from './api';
@@ -6,7 +7,7 @@ import { q, tool } from './api';
 type Verdict = 'GO' | 'CAUTION' | 'NO';
 type Line = { check: string; status: 'ok' | 'warn' | 'stop' | 'unknown'; text: string };
 type Pre = { verdict: Verdict; stops: string[]; cautions: string[]; unknown: string[]; lines?: Line[] };
-type Dev = { address: string; holdsPct: number | null; tokensBought: number; tokensSold: number } | null;
+type Dev = Pick<NonNullable<Marks['dev']>, 'address' | 'holdsPct' | 'tokensBought' | 'tokensSold'> | null;
 const pct = (v: number) => (v >= 10 ? `${Math.round(v)}%` : v >= 0.01 ? `${v.toFixed(2)}%` : '0%');
 /** One plain line on whether the creator has sold (its trades against pools, from the chart markers). */
 export function devLine(dev: Dev | undefined): Line {

@@ -3,33 +3,36 @@ import { swr } from './swr'
 
 /**
  * Chart markers for one token, all from public data:
- * - dev trades: the dev is the wallet that sent the token's first-mint transaction (the creator calling the launchpad).
- *   Its Transfer logs are read in both directions; per transaction, tokens in from a contract (pool, PoolManager,
- *   bonding curve) minus tokens out to a contract give a buy or a sell. Wallet-to-wallet moves are not trades.
+ * - dev trades: the dev is the wallet that sent the token's first-mint transaction (the creator calling the launchpad),
+ *   followed together with its launch bundle and the wallets it hands tokens on to (see devTrades).
  * - DEX Paid: DexScreener's paymentTimestamp for an approved token profile.
  * - X mentions: tweets containing the contract address, only when X_BEARER_TOKEN (official X API) is configured.
  */
 const RPC = process.env.ELYSIUM_RPC_URL || 'https://rpc.elysium.kinetiq.xyz'
 const TRANSFER = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef'
 const ZERO32 = '0x' + '0'.repeat(64)
+const ZERO_A = '0x' + '0'.repeat(40)
 const STEP = 2_000_000
 const LOOKBACK = 6_000_000 // about 9 days of Elysium blocks: more than the chart ever shows
 
-export type DevTrade = { t: number; side: 'buy' | 'sell'; tokens: number; tx: string; block: number }
+export type DevTrade = { t: number; side: 'buy' | 'sell'; tokens: number; tx: string; block: number; wallet: string; own: boolean }
 export type Tweet = { id: string; t: number; text: string; author: { name: string; username: string; avatar: string | null; followers: number | null } }
 export type Marks = {
-  dev: { address: string; holdsPct: number | null; tokensBought: number; tokensSold: number } | null
+  dev: { address: string; holdsPct: number | null; clusterPct: number | null; wallets: number; bundle: { wallets: number; pct: number | null }; tokensBought: number; tokensSold: number } | null
   trades: DevTrade[]
   paid: { since: number } | null
   tweets: Tweet[]
   x: boolean
 }
 
-const g = globalThis as unknown as { __marksDev?: Map<string, { dev: string; block: number } | null>; __marks?: Map<string, { at: number; v: Marks }>; __marksX?: Map<string, { at: number; v: Tweet[] }>; __marksPaid?: Map<string, { at: number; v: { since: number } | null }> }
+const g = globalThis as unknown as { __marksDev?: Map<string, { dev: string; block: number } | null>; __marks?: Map<string, { at: number; v: Marks }>; __marksX?: Map<string, { at: number; v: Tweet[] }>; __marksPaid?: Map<string, { at: number; v: { since: number } | null }>; __marksSender?: Map<string, string>; __marksCode?: Map<string, boolean> }
 const devCache = (g.__marksDev ??= new Map())
 const cache = (g.__marks ??= new Map())
 const xCache = (g.__marksX ??= new Map())
 const paidCache = (g.__marksPaid ??= new Map())
+const senderCache = (g.__marksSender ??= new Map<string, string>())
+const codeCache = (g.__marksCode ??= new Map<string, boolean>())
+const capMap = (m: Map<string, unknown>, max: number) => { for (const k of m.keys()) { if (m.size <= max) break; m.delete(k) } }
 
 // the public Elysium RPC rate-limits bursts: back off and retry instead of giving up on the whole chart
 async function rpc<T>(method: string, params: unknown[]): Promise<T> {
@@ -70,52 +73,142 @@ async function devOf(token: string): Promise<{ dev: string; block: number } | nu
   return v
 }
 
+async function logsRange(token: string, from: number, to: number, depth = 0): Promise<Log[]> {
+  try {
+    return await rpc<Log[]>('eth_getLogs', [{ address: token, topics: [TRANSFER], fromBlock: hex(from), toBlock: hex(to) }])
+  } catch (e) {
+    if (depth > 8 || to <= from || !/limit|too many|exceed|range/i.test((e as Error).message)) throw e
+    const mid = Math.floor((from + to) / 2)
+    return [...(await logsRange(token, from, mid, depth + 1)), ...(await logsRange(token, mid + 1, to, depth + 1))]
+  }
+}
+
+// the public RPC drops most of a burst of parallel batches: a few at a time, each retried until it answers
+async function batchPaced(calls: { method: string; params: unknown[] }[]): Promise<unknown[]> {
+  const out: unknown[] = new Array(calls.length).fill(null)
+  const size = 50, lanes = 3
+  let next = 0
+  await Promise.all(Array.from({ length: lanes }, async () => {
+    while (next < calls.length) {
+      const i = next; next += size
+      const part = calls.slice(i, i + size)
+      for (let a = 0; a < 5; a++) {
+        const miss = part.map((_, k) => k).filter((k) => out[i + k] === null)
+        if (!miss.length) break
+        if (a) await new Promise((r) => setTimeout(r, 800 * a))
+        const got = await batch(miss.map((k) => part[k]!))
+        got.forEach((v, j) => { if (v !== null) out[i + miss[j]!] = v })
+      }
+    }
+  }))
+  return out
+}
+
+const MAX_TXS = 8000 // past this many transfer transactions, only the creator wallet itself is followed
+
+/**
+ * Dev trades for the dev's whole cluster: the creator wallet, plus every plain wallet that received the token inside a
+ * transaction sent by a cluster wallet (the launch bundle bought for other wallets in the create transaction, and the
+ * wallets the cluster hands tokens on to). A trade is a transaction whose cluster net flow against contracts
+ * (pool, PoolManager, curve, router) is non-zero.
+ */
 async function devTrades(token: string, dev: string, launch: number) {
   const head = parseInt(await rpc<string>('eth_blockNumber', []), 16)
   const start = Math.max(launch, head - LOOKBACK)
-  const t = topicOf(dev)
+  const ranges: [number, number][] = []
+  for (let a = start; a <= head; a += 400_000) ranges.push([a, Math.min(a + 399_999, head)])
   const logs: Log[] = []
-  for (let a = start; a <= head; a += STEP) {
-    const b = Math.min(a + STEP - 1, head)
-    const [out, inn] = await Promise.all([
-      rpc<Log[]>('eth_getLogs', [{ address: token, topics: [TRANSFER, t], fromBlock: hex(a), toBlock: hex(b) }]),
-      rpc<Log[]>('eth_getLogs', [{ address: token, topics: [TRANSFER, null, t], fromBlock: hex(a), toBlock: hex(b) }]),
-    ])
-    logs.push(...out, ...inn)
-  }
+  for (let i = 0; i < ranges.length; i += 4) logs.push(...(await Promise.all(ranges.slice(i, i + 4).map(([a, b]) => logsRange(token, a, b)))).flat())
   const addr = (topic: string) => '0x' + topic.slice(26).toLowerCase()
-  const peers = [...new Set(logs.map((l) => { const f = addr(l.topics[1]!), to = addr(l.topics[2]!); return f === dev ? to : f }))]
-  const [codes, meta] = await Promise.all([
-    batch(peers.map((p) => ({ method: 'eth_getCode', params: [p, 'latest'] }))),
-    batch([
+
+  const txs = [...new Set(logs.map((l) => l.transactionHash))]
+  const follow = txs.length <= MAX_TXS
+  const sender = new Map<string, string>()
+  if (follow) {
+    // a transaction's sender never changes: only ones this process has not seen yet are fetched
+    // a missing sender silently cuts the cluster short, so the gaps are asked again (each round only the misses)
+    for (let round = 0; round < 4; round++) {
+      const todo = txs.filter((h) => !senderCache.has(h))
+      if (!todo.length) break
+      if (round) await new Promise((r) => setTimeout(r, 1500 * round))
+      const got = await batchPaced(todo.map((h) => ({ method: 'eth_getTransactionByHash', params: [h] })))
+      todo.forEach((h, i) => { const f = (got[i] as { from?: string } | null)?.from; if (f) senderCache.set(h, f.toLowerCase()) })
+    }
+    if (txs.some((h) => !senderCache.has(h))) throw new Error('senders incomplete') // keep the last full answer instead
+    capMap(senderCache, 400_000)
+    for (const h of txs) { const f = senderCache.get(h); if (f) sender.set(h, f) }
+  }
+  const peers = [...new Set(logs.flatMap((l) => [addr(l.topics[1]!), addr(l.topics[2]!)]))].filter((a) => a !== ZERO_A && a !== dev)
+  // only a definite answer is cached; one still unknown counts as a contract for this read, since a pool wrongly taken
+  // for a wallet would pull the whole market into the cluster
+  for (let round = 0; round < 3; round++) {
+    const unknown = peers.filter((p) => !codeCache.has(p))
+    if (!unknown.length) break
+    if (round) await new Promise((r) => setTimeout(r, 1500 * round))
+    const codes = await batchPaced(unknown.map((p) => ({ method: 'eth_getCode', params: [p, 'latest'] })))
+    unknown.forEach((p, i) => { if (typeof codes[i] === 'string') codeCache.set(p, (codes[i] as string).length > 2) })
+  }
+  capMap(codeCache, 200_000)
+  const isContract = new Map(peers.map((p) => [p, codeCache.get(p) ?? true]))
+  isContract.set(ZERO_A, true); isContract.set(token, true); isContract.set(dev, false)
+
+  const byTx = new Map<string, Log[]>()
+  for (const l of logs) { const a = byTx.get(l.transactionHash); if (a) a.push(l); else byTx.set(l.transactionHash, [l]) }
+  // grow the cluster in chain order
+  const cluster = new Set([dev])
+  if (follow) for (const [h, ls] of byTx) {
+    const s = sender.get(h)
+    if (!s || !cluster.has(s)) continue
+    for (const l of ls) { const to = addr(l.topics[2]!); if (!isContract.get(to)) cluster.add(to) }
+  }
+
+  const bal = new Map<string, bigint>()
+  const rows: { tx: string; net: bigint; block: number; wallet: string }[] = []
+  for (const [h, ls] of byTx) {
+    let net = 0n
+    for (const l of ls) {
+      const f = addr(l.topics[1]!), to = addr(l.topics[2]!), v = BigInt(l.data === '0x' ? '0x0' : l.data)
+      if (cluster.has(f)) bal.set(f, (bal.get(f) ?? 0n) - v)
+      if (cluster.has(to)) bal.set(to, (bal.get(to) ?? 0n) + v)
+      if (f === to) continue
+      if (cluster.has(to) && isContract.get(f)) net += v
+      if (cluster.has(f) && isContract.get(to)) net -= v
+    }
+    const s = sender.get(h)
+    const wallet = s && cluster.has(s) ? s : ls.flatMap((l) => [addr(l.topics[1]!), addr(l.topics[2]!)]).find((a) => cluster.has(a))
+    if (net !== 0n && wallet) rows.push({ tx: h, net, block: parseInt(ls[0]!.blockNumber, 16), wallet })
+  }
+  rows.sort((a, b) => a.block - b.block)
+  const kept = rows.slice(-300)
+
+  const blocks = [...new Set(kept.map((r) => r.block))]
+  const [meta, hs] = await Promise.all([
+    batchPaced([
       { method: 'eth_call', params: [{ to: token, data: '0x313ce567' }, 'latest'] },
       { method: 'eth_call', params: [{ to: token, data: '0x18160ddd' }, 'latest'] },
-      { method: 'eth_call', params: [{ to: token, data: '0x70a08231' + t.slice(2) }, 'latest'] },
     ]),
+    batchPaced(blocks.map((b) => ({ method: 'eth_getBlockByNumber', params: [hex(b), false] }))),
   ])
-  const isContract = new Map(peers.map((p, i) => [p, typeof codes[i] === 'string' && (codes[i] as string).length > 2]))
+  const ts = new Map(blocks.map((b, i) => [b, hs[i] ? parseInt((hs[i] as { timestamp: string }).timestamp, 16) * 1000 : 0]))
   const dec = meta[0] ? Number(BigInt(meta[0] as string)) : 18
   const scale = (v: bigint) => Number(v) / 10 ** Math.min(36, dec)
-  // per transaction: in from contracts minus out to contracts (a sell's tax transfer lands in the same tx)
-  const byTx = new Map<string, { net: bigint; block: number }>()
-  for (const l of logs) {
-    const f = addr(l.topics[1]!), to = addr(l.topics[2]!)
-    const peer = f === dev ? to : f
-    if (!isContract.get(peer) || f === to) continue
-    const v = BigInt(l.data)
-    const e = byTx.get(l.transactionHash) ?? { net: 0n, block: parseInt(l.blockNumber, 16) }
-    e.net += f === dev ? -v : v
-    byTx.set(l.transactionHash, e)
+  const trades: DevTrade[] = kept.map((r) => ({ t: ts.get(r.block) ?? 0, side: (r.net > 0n ? 'buy' : 'sell') as DevTrade['side'], tokens: scale(r.net > 0n ? r.net : -r.net), tx: r.tx, block: r.block, wallet: r.wallet, own: r.wallet === dev })).filter((x) => x.t > 0)
+  const supply = meta[1] ? BigInt(meta[1] as string) : 0n
+  const pct = (v: bigint) => (supply > 0n ? Number((v * 1_000_000n) / supply) / 10_000 : null)
+  const pos = (a: string) => { const v = bal.get(a) ?? 0n; return v > 0n ? v : 0n }
+  // bundle: other wallets that got tokens inside the dev's own transactions in the first blocks
+  const launchBlock = logs.length ? parseInt(logs[0]!.blockNumber, 16) : launch
+  const bundle = new Set<string>()
+  for (const [h, ls] of byTx) {
+    if (parseInt(ls[0]!.blockNumber, 16) > launchBlock + 2 || sender.get(h) !== dev) continue
+    for (const l of ls) { const to = addr(l.topics[2]!); if (to !== dev && cluster.has(to)) bundle.add(to) }
   }
-  const rows = [...byTx.entries()].filter(([, e]) => e.net !== 0n).sort((a, b) => a[1].block - b[1].block).slice(-200)
-  const blocks = [...new Set(rows.map(([, e]) => e.block))]
-  const heads = await batch(blocks.map((b) => ({ method: 'eth_getBlockByNumber', params: [hex(b), false] })))
-  const ts = new Map(blocks.map((b, i) => [b, heads[i] ? parseInt((heads[i] as { timestamp: string }).timestamp, 16) * 1000 : 0]))
-  const trades: DevTrade[] = rows.map(([tx, e]) => ({ t: ts.get(e.block) ?? 0, side: (e.net > 0n ? 'buy' : 'sell') as DevTrade['side'], tokens: scale(e.net > 0n ? e.net : -e.net), tx, block: e.block })).filter((x) => x.t > 0)
-  const supply = meta[1] ? BigInt(meta[1] as string) : 0n, bal = meta[2] ? BigInt(meta[2] as string) : 0n
   return {
     trades,
-    holdsPct: supply > 0n ? Number((bal * 1_000_000n) / supply) / 10_000 : null,
+    holdsPct: pct(pos(dev)),
+    clusterPct: pct([...cluster].reduce((s, a) => s + pos(a), 0n)),
+    wallets: cluster.size,
+    bundle: { wallets: bundle.size, pct: pct([...bundle].reduce((s, a) => s + pos(a), 0n)) },
     tokensBought: trades.filter((x) => x.side === 'buy').reduce((s, x) => s + x.tokens, 0),
     tokensSold: trades.filter((x) => x.side === 'sell').reduce((s, x) => s + x.tokens, 0),
   }
@@ -168,8 +261,11 @@ async function readMarks(t: string): Promise<Marks> {
     try {
       const r = await devTrades(t, d.dev, d.block)
       trades = r.trades
-      dev = { address: d.dev, holdsPct: r.holdsPct, tokensBought: r.tokensBought, tokensSold: r.tokensSold }
-    } catch { dev = { address: d.dev, holdsPct: null, tokensBought: 0, tokensSold: 0 } }
+      dev = { address: d.dev, holdsPct: r.holdsPct, clusterPct: r.clusterPct, wallets: r.wallets, bundle: r.bundle, tokensBought: r.tokensBought, tokensSold: r.tokensSold }
+    } catch (e) {
+      if (cache.get(t)?.v.dev?.clusterPct != null) throw e // swr keeps serving the last full answer
+      dev = { address: d.dev, holdsPct: null, clusterPct: null, wallets: 1, bundle: { wallets: 0, pct: null }, tokensBought: 0, tokensSold: 0 }
+    }
   }
   const v: Marks = { dev, trades, paid, tweets, x: Boolean(process.env.X_BEARER_TOKEN) }
   cache.set(t, { at: Date.now(), v })

@@ -992,6 +992,13 @@ code, pre, kbd, samp, .codeblock, .code { font-family: var(--font-mono), "IBM Pl
 .pc-pin:hover, .pc-pin.open, .pc-pin:focus-visible { transform: translate(-50%, -50%) scale(1.18); z-index: 2; outline: none; }
 .pc-pin.d.sell { background: #E5484D; }
 .pc-pin.d.buy { background: #12A87A; }
+/* cluster wallets (bundle and wallets the dev funded): same colour, hollow, so the dev's own wallet stands out */
+.pc-pin.d.cl { background: rgba(14,15,20,.95); box-shadow: inset 0 0 0 2px currentColor; }
+.pc-pin.d.cl.sell { color: #E5484D; }
+.pc-pin.d.cl.buy { color: #12A87A; }
+.pc-pin.d.cl.static { color: #12A87A; }
+.pc-card-wallets { display: flex; flex-wrap: wrap; gap: 4px 8px; font-size: 11px; }
+.pc-card-wallets span { color: inherit; opacity: .8; font-family: ui-monospace, monospace; }
 .pc-pin sup { position: absolute; right: -2px; top: -3px; font-size: 7px; }
 .pc-pin.paid { background: #F5A524; color: #1A1200; }
 .pc-pin.x { background: #0E0F14; }
@@ -1174,6 +1181,16 @@ code, pre, kbd, samp, .codeblock, .code { font-family: var(--font-mono), "IBM Pl
 .pair-wait { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 6px 0 0; font-size: 13px; color: var(--text-soft); }
 .pair-wait svg { width: 15px; height: 15px; }
 .auth-spin { animation: spin .8s linear infinite; }
+
+/* token info panel under the price chart */
+.ti-panel { margin-top: 12px; padding: 12px; border: 1px solid var(--border-line); border-radius: 12px; }
+.ti-panel h3 { margin: 0 0 10px; font-size: 13px; font-weight: 600; color: var(--text-primary); }
+.ti-panel dl { margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; }
+.ti-tile { padding: 8px 10px; border-radius: 10px; border: 1px solid var(--border-hair); min-width: 0; }
+.ti-tile dt { font-size: 11px; color: var(--text-soft); }
+.ti-tile dd { margin: 2px 0 0; font-size: 14px; font-weight: 600; color: var(--text-primary); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.ti-tile.ok dd { color: #2FE3AC; } .ti-tile.warn dd { color: #F5B544; } .ti-tile.bad dd { color: #FF7A7F; }
+
 /* the Elysium mark is a masked <span class="brand-mask"> (components/BrandLogos.tsx), not an <svg>: same looks as the svg rules above */
 .hero-trust .brand-mask { color: var(--text-primary); }
 .hero-trust .logo-row .brand-mask { color: var(--text-soft); transition: color .14s var(--ease); }
