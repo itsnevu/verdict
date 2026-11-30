@@ -2,18 +2,29 @@ import type { BreakdownRow, Flag, Label, OverrideHit, TokenInputs, Rating } from
 import { clamp, piecewise, round } from './clamp.js';
 import { SIGNALS, ageHours } from './signals.js';
 
-export const ENGINE_VERSION = '1.1.0';
+export const ENGINE_VERSION = '1.2.0';
 
 /**
  * The inputs as a given engine version reads them. Older versions keep their exact behaviour so a stored rating
  * always re-runs to the same score (quarn_verify_rating).
  * 1.1.0: an approximate holder reconstruction that found a 0% top-10 share found nothing, not a perfect spread;
  *        that signal is left out instead of scoring 100.
+ * 1.2.0: the same for any approximate reconstruction too thin to judge a spread: fewer than MIN_APPROX_HOLDERS holders
+ *        found, or a top-10 share under 1% (e.g. 1 holder and 0.0035%). It measured the log window, not the token.
  */
-export function effectiveInputs(i: TokenInputs, engineVersion = ENGINE_VERSION): TokenInputs {
-  if (engineVersion === '1.0.0') return i;
+export const MIN_APPROX_HOLDERS = 10;
+export function unusableHolderSpread(i: TokenInputs, engineVersion = ENGINE_VERSION): string | null {
   const h = i.holders;
-  if (h && h.approximate && !(h.top10Share > 0)) return { ...i, holders: { ...h, top10Share: Number.NaN } };
+  if (!h || !h.approximate || engineVersion === '1.0.0') return null;
+  if (!(h.top10Share > 0)) return 'approximate holder reconstruction found a 0% top-10 share: nothing measured, not a perfect spread';
+  if (engineVersion === '1.1.0') return null;
+  if (h.holderCount < MIN_APPROX_HOLDERS) return `approximate holder reconstruction found only ${h.holderCount} holder(s) (under ${MIN_APPROX_HOLDERS}): too few to judge a spread`;
+  if (h.top10Share < 0.01) return `approximate holder reconstruction gave a ${(h.top10Share * 100).toPrecision(2)}% top-10 share (under 1%): the log window, not the holder spread`;
+  return null;
+}
+export function effectiveInputs(i: TokenInputs, engineVersion = ENGINE_VERSION): TokenInputs {
+  const h = i.holders;
+  if (h && unusableHolderSpread(i, engineVersion)) return { ...i, holders: { ...h, top10Share: Number.NaN } };
   return i;
 }
 

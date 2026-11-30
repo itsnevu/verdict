@@ -1,6 +1,6 @@
 import type { SourceMethod, SourceStatus, TokenInputs } from '../types.js';
 import { SIGNALS } from './signals.js';
-import { effectiveInputs } from './engine.js';
+import { effectiveInputs, unusableHolderSpread } from './engine.js';
 
 /**
  * Why each signal has (or lacks) a value, so a reader can tell a flaky source from token behaviour:
@@ -29,6 +29,8 @@ export interface ManifestRow {
   fetchedAt: string | null;
   sources: ManifestSource[];
   errors: string[];
+  /** why the engine used or dropped this signal when that is not obvious from the status */
+  note?: string;
 }
 export interface InputManifest {
   evaluatedAt: string;
@@ -52,6 +54,7 @@ export const POLICY = 'Each source call is retried with backoff. A signal whose 
 
 export function inputManifest(raw: TokenInputs, engineVersion?: string): InputManifest {
   const i = effectiveInputs(raw, engineVersion);
+  const holderNote = unusableHolderSpread(raw, engineVersion);
   const calls: ManifestSource[] = i.sources.map((s: SourceStatus) => ({ name: s.name, method: s.method, fetchedAt: s.fetchedAt, complete: s.complete, ...(s.error ? { error: s.error } : {}), ...(s.atBlock ? { atBlock: s.atBlock } : {}) }));
   const marketStale = !!i.marketFetchedAt && Date.parse(i.now) - Date.parse(i.marketFetchedAt) > STALE_MS;
 
@@ -69,9 +72,15 @@ export function inputManifest(raw: TokenInputs, engineVersion?: string): InputMa
     else if (!anyData && used.some((c) => c.error)) status = 'source_failed';
     else if (incomplete) status = 'partial';
     else status = 'no_data';
-    return { signal: s.key, status, value: raw === null ? null : Math.round(raw * 1e4) / 1e4, handling: raw === null ? 'dropped_reweighted' : 'used', needs: s.needs, fetchedAt, sources: used, errors };
+    return { signal: s.key, status, value: raw === null ? null : Number(raw.toPrecision(6)), handling: raw === null ? 'dropped_reweighted' : 'used', needs: s.needs, fetchedAt, sources: used, errors, ...noteFor(s.key, status, raw) };
   });
 
+  function noteFor(key: string, st: InputStatus, v: number | null): { note?: string } {
+    if (key === 'top10_share' && holderNote) return { note: `dropped: ${holderNote}` };
+    if (st === 'partial' && v !== null) return { note: 'used: computed from an incomplete or approximate source answer; see errors' };
+    if (st === 'partial') return { note: 'dropped: the source answered, but not with enough to compute this signal' };
+    return {};
+  }
   const n = (st: InputStatus) => signals.filter((r) => r.status === st).length;
   return { evaluatedAt: i.now, policy: POLICY, signals, sources: calls, summary: { ok: n('ok'), noData: n('no_data'), sourceFailed: n('source_failed'), partial: n('partial'), stale: n('stale') }, coverage: (() => { const used = signals.filter((r) => r.handling === 'used'); const w = SIGNALS.filter((s) => used.some((r) => r.signal === s.key)).reduce((a, s) => a + s.weight, 0); const t = SIGNALS.reduce((a, s) => a + s.weight, 0); return { signals: used.length, of: SIGNALS.length, weight: Math.round((w / t) * 100) / 100 }; })() };
 }

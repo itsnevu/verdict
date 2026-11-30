@@ -109,3 +109,26 @@ describe('block-pinned reads', () => {
     expect(row(m, 'top10_share').sources[0]!.atBlock).toBe('123456');
   });
 });
+
+describe('engine 1.2.0: a thin approximate holder reconstruction is dropped, with the reason', () => {
+  it('1 holder and a 0.0035% top-10 share is not a spread', () => {
+    const i = fx('degraded');
+    i.holders = { top10Share: 0.000035, devShare: null, holderCount: 1, holderCount24hAgo: null, approximate: true } as TokenInputs['holders'];
+    i.sources = i.sources.map((s) => (s.method === 'getHolders' ? { ...s, complete: false, error: 'approximate' } : s));
+    const r = evaluate(i);
+    expect(r.breakdown.find((b) => b.signal === 'top10_share')!.status).toBe('unavailable');
+    const m = row(inputManifest(i), 'top10_share');
+    expect(m.handling).toBe('dropped_reweighted');
+    expect(m.note).toMatch(/only 1 holder/);
+    // older engines keep their exact reading so stored ratings still re-run to the same score
+    expect(evaluate(i, '1.1.0').breakdown.find((b) => b.signal === 'top10_share')!.status).toBe('ok');
+  });
+  it('a real approximate spread (40 holders, 30%) is still used, and says it came from approximate data', () => {
+    const i = fx('degraded');
+    i.holders = { top10Share: 0.3, devShare: null, holderCount: 40, holderCount24hAgo: null, approximate: true } as TokenInputs['holders'];
+    i.sources = i.sources.map((s) => (s.method === 'getHolders' ? { ...s, error: 'approximate' } : s));
+    const m = row(inputManifest(i), 'top10_share');
+    expect(m).toMatchObject({ status: 'partial', handling: 'used', value: 0.3 });
+    expect(m.note).toMatch(/^used/);
+  });
+});
