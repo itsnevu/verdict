@@ -22,7 +22,11 @@ export function buildBrief(v: Rating, i: TokenInputs): string {
     return `${name} cannot be rated yet: not enough market and holder data (confidence ${v.confidence}). Missing signals: ${v.missingSignals.join(', ')}.`;
   }
 
-  const head = `${name} scores ${v.score} (${v.label}, confidence ${v.confidence}).`;
+  // coverage travels with the number: a score on fewer signals never prints like a score on all of them
+  const cov = v.coverage && v.coverage.signals < v.coverage.of
+    ? ` on ${v.coverage.signals}/${v.coverage.of} signals${v.scoreRange ? `, ${v.scoreRange.low}-${v.scoreRange.high} with the missing ones` : ''}`
+    : v.coverage ? ` on all ${v.coverage.of} signals` : '';
+  const head = `${name} scores ${v.score} (${v.label}, confidence ${v.confidence}${cov}).`;
   const lines: string[] = [];
   const has = (f: string) => v.flags.includes(f as never);
 

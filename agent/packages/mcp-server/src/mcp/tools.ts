@@ -105,7 +105,7 @@ export const TOOL_DEFS = [
       const again = evaluate(rec.inputs, rec.score.engineVersion);
       const stored = { score: rec.score.score, label: rec.score.label, confidence: rec.score.confidence, engineVersion: rec.score.engineVersion };
       // re-run with the engine version that made the rating, so an engine upgrade never turns an honest rating into a mismatch
-      const recomputed = { score: again.score, label: again.label, confidence: again.confidence, engineVersion: rec.score.engineVersion };
+      const recomputed = { score: again.score, label: again.label, confidence: again.confidence, coverage: again.coverage, scoreRange: again.scoreRange, engineVersion: rec.score.engineVersion };
       const match = stored.score === recomputed.score && stored.label === recomputed.label;
       const sameEngine = stored.engineVersion === ENGINE_VERSION;
       const manifest = inputManifest(rec.inputs, rec.score.engineVersion);

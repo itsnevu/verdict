@@ -5,6 +5,8 @@ export interface SourceResult<T> {
   source: string;
   complete: boolean;
   error?: string;
+  /** chain block every read was pinned to (decimal string); absent for offchain APIs that cannot be re-read at a block */
+  atBlock?: string;
 }
 
 export interface MarketData {
@@ -82,6 +84,7 @@ export interface SourceStatus {
   fetchedAt: string;
   complete: boolean;
   error?: string;
+  atBlock?: string;
 }
 
 /** Everything the engine needs. Built by `collectInputs`, or loaded from a fixture. */
@@ -139,6 +142,13 @@ export interface Rating {
   overrides: OverrideHit[];
   lpLocked: boolean | null;
   missingSignals: string[];
+  /** how much of the engine actually spoke: signals with data, out of all, and the share of total weight they carry */
+  coverage: { signals: number; of: number; weight: number };
+  /**
+   * The base score if every dropped signal had been included at its worst (0) or best (100), with the original weights.
+   * A 92 on six signals and a 92 on nine are different: the range says how far the dropped ones could have moved it.
+   */
+  scoreRange: { low: number; high: number } | null;
   engineVersion: string;
   evaluatedAt: string;
 }

@@ -28,9 +28,9 @@ export class RpcSource implements DataSource {
     this.client = o.client ?? (o.url ? (createPublicClient({ transport: http(o.url, { timeout: 4000 }) }) as unknown as NonNullable<RpcOpts['client']>) : null);
   }
 
-  private async logs(token: `0x${string}`, args?: { from?: `0x${string}` }) {
+  private async logs(token: `0x${string}`, args?: { from?: `0x${string}` }, atBlock?: bigint) {
     const c = this.client!;
-    const latest = await withRetry(() => c.getBlockNumber());
+    const latest = atBlock ?? await withRetry(() => c.getBlockNumber());
     const range = this.o.logRange ?? 20_000n;
     const chunk = this.o.chunk ?? 50_000n;
     const start = latest > range ? latest - range : 0n;
@@ -59,30 +59,32 @@ export class RpcSource implements DataSource {
     try {
       const token = address as `0x${string}`;
       const c = this.client;
-      const supply = await withRetry(() => c.readContract({ address: token, abi: erc20Abi, functionName: 'totalSupply' }));
+      // every read is pinned to one block, so anyone can re-read this exact state and land on the same numbers
+      const blockNumber = await withRetry(() => c.getBlockNumber());
+      const supply = await withRetry(() => c.readContract({ address: token, abi: erc20Abi, functionName: 'totalSupply', blockNumber }));
       if (supply === 0n) return incomplete(this.name, 'totalSupply is zero');
-      const logs = await this.logs(token);
+      const logs = await this.logs(token, undefined, blockNumber);
       const received = new Map<string, bigint>();
       for (const l of logs) received.set(l.to, (received.get(l.to) ?? 0n) + l.value);
       const exclude = new Set([...BURN, address, ctx.pairAddress?.toLowerCase() ?? '']);
       const cands = [...received.entries()].filter(([a]) => !exclude.has(a)).sort((a, b) => (b[1] > a[1] ? 1 : -1)).slice(0, this.o.maxCandidates ?? 60).map(([a]) => a);
-      const balances = await Promise.all(cands.map((a) => withRetry(() => c.readContract({ address: token, abi: erc20Abi, functionName: 'balanceOf', args: [a as `0x${string}`] }))));
+      const balances = await Promise.all(cands.map((a) => withRetry(() => c.readContract({ address: token, abi: erc20Abi, functionName: 'balanceOf', args: [a as `0x${string}`], blockNumber }))));
       const nonZero = balances.map((b, i) => ({ a: cands[i]!, b })).filter((x) => x.b > 0n).sort((x, y) => (y.b > x.b ? 1 : -1));
       // pools, the v4 PoolManager, routers and lockers are contracts: exclude contract holders from the top of the list
       const top = nonZero.slice(0, 25);
-      const codes = await Promise.all(top.map((x) => withRetry(() => c.getCode({ address: x.a as `0x${string}` })).catch(() => '0x')));
+      const codes = await Promise.all(top.map((x) => withRetry(() => c.getCode({ address: x.a as `0x${string}`, blockNumber })).catch(() => '0x')));
       const isContract = new Set(top.filter((_, i) => codes[i] && codes[i] !== '0x').map((x) => x.a));
       const held = nonZero.filter((x) => !isContract.has(x.a));
       const share = (v: bigint) => Number((v * 1_000_000n) / supply) / 1_000_000;
       const top10 = held.slice(0, 10).reduce((s, x) => s + x.b, 0n);
       let devShare: number | null = null;
       if (ctx.devAddress) {
-        const d = await withRetry(() => c.readContract({ address: token, abi: erc20Abi, functionName: 'balanceOf', args: [ctx.devAddress as `0x${string}`] }));
+        const d = await withRetry(() => c.readContract({ address: token, abi: erc20Abi, functionName: 'balanceOf', args: [ctx.devAddress as `0x${string}`], blockNumber }));
         devShare = share(d);
       }
       const v: SourceResult<HolderData> = {
         data: { top10Share: share(top10), devShare, holderCount: held.length, holderCount24hAgo: null, approximate: true },
-        fetchedAt: nowIso(), source: this.name, complete: false,
+        fetchedAt: nowIso(), source: this.name, complete: false, atBlock: blockNumber.toString(),
         error: 'holders reconstructed from recent Transfer logs (approximate)',
       };
       this.cache.set(address, { at: Date.now(), v });

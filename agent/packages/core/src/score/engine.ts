@@ -130,6 +130,12 @@ export function evaluate(raw: TokenInputs, engineVersion = ENGINE_VERSION): Rati
   else if (score !== null) { score = round(score); label = labelFor(score); }
 
   const missingSignals = rows.filter((r) => r.status === 'unavailable').map((r) => r.signal);
+  const okRows = rows.filter((r) => r.status === 'ok');
+  const covered = okRows.reduce((a, r) => a + r.weight, 0);
+  const totalW = rows.reduce((a, r) => a + r.weight, 0);
+  const known = okRows.reduce((a, r) => a + (r.score ?? 0) * r.weight, 0);
+  const coverage = { signals: okRows.length, of: rows.length, weight: round(covered / totalW, 2) };
+  const scoreRange = okRows.length ? { low: round(known / totalW), high: round((known + (totalW - covered) * 100) / totalW) } : null;
   return {
     address: i.address,
     symbol: m?.symbol ?? null,
@@ -142,6 +148,8 @@ export function evaluate(raw: TokenInputs, engineVersion = ENGINE_VERSION): Rati
     overrides,
     lpLocked: i.contract?.lpLocked ?? null,
     missingSignals,
+    coverage,
+    scoreRange,
     engineVersion,
     evaluatedAt: i.now,
   };

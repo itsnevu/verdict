@@ -14,7 +14,7 @@ export async function collectInputs(address: string, sources: DataSource[], now:
     for (const s of sources.filter((x) => supports(x, m))) {
       let r: SourceResult<T>;
       try { r = await run(s); } catch (e) { r = { data: null, fetchedAt: now(), source: s.name, complete: false, error: (e as Error).message }; }
-      statuses.push({ name: s.name, method: m, fetchedAt: r.fetchedAt, complete: r.complete, ...(r.error ? { error: shortError(r.error) } : {}) });
+      statuses.push({ name: s.name, method: m, fetchedAt: r.fetchedAt, complete: r.complete, ...(r.error ? { error: shortError(r.error) } : {}), ...(r.atBlock ? { atBlock: r.atBlock } : {}) });
       if (r.complete && r.data !== null) return r;
       if (!partial && r.data !== null) partial = r;
     }

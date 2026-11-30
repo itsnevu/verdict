@@ -180,7 +180,7 @@ describe('brief', () => {
   it('matches the documented zolva shape', () => {
     const i = fx('zolva');
     const b = buildBrief(evaluate(i), i);
-    expect(b).toMatch(/^ZOLVA scores \d+ \((DECAYING|COLLAPSING|DEAD), confidence 1\)\./);
+    expect(b).toMatch(/^ZOLVA scores \d+ \((DECAYING|COLLAPSING|DEAD), confidence 1( on all 9 signals| on \d\/9 signals, \d+-\d+ with the missing ones)\)\./);
     expect(b).toContain('6h volume is 3.1× market cap but the pace fell 71% against 24h');
     expect(b).toContain('Liquidity 14% of MC.');
     expect(b).toContain('PUMP_EXHAUSTED');

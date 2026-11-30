@@ -12,7 +12,11 @@ import { effectiveInputs } from './engine.js';
  */
 export type InputStatus = 'ok' | 'no_data' | 'source_failed' | 'partial' | 'stale';
 
-export interface ManifestSource { name: string; method: SourceMethod | string; fetchedAt: string; complete: boolean; error?: string }
+export interface ManifestSource {
+  name: string; method: SourceMethod | string; fetchedAt: string; complete: boolean; error?: string;
+  /** block the reads were pinned to: re-read at this block to check the value; absent = offchain API, not re-readable at a block */
+  atBlock?: string;
+}
 export interface ManifestRow {
   signal: string;
   status: InputStatus;
@@ -34,6 +38,8 @@ export interface InputManifest {
   /** every source call made while collecting the inputs, in order */
   sources: ManifestSource[];
   summary: { ok: number; noData: number; sourceFailed: number; partial: number; stale: number };
+  /** signals that contributed, out of all, and the share of weight they carry */
+  coverage: { signals: number; of: number; weight: number };
 }
 
 const STALE_MS = 120_000;
@@ -42,11 +48,11 @@ const HAS: Partial<Record<SourceMethod, (i: TokenInputs) => boolean>> = {
   getMarket: (i) => i.market !== null, getHolders: (i) => i.holders !== null, getLaunchMeta: (i) => i.launch !== null,
   getEarlyBuyers: (i) => i.earlyBuyers !== null, getContractFlags: (i) => i.contract !== null,
 };
-export const POLICY = 'Each source call is retried with backoff. A signal whose input still failed, timed out or does not exist is dropped and its weight is spread over the signals that have data; it is never counted as 0. confidence falls with every failed source.';
+export const POLICY = 'Each source call is retried with backoff. A signal whose input still failed, timed out or does not exist is dropped and its weight is spread over the signals that have data; it is never counted as 0. confidence falls with every failed source. The score always ships with its coverage (signals used / all, and their weight) and scoreRange (the base score with every dropped signal at 0 and at 100), so a score on fewer signals never reads like one on all of them. Onchain reads are pinned to atBlock: re-read at that block to check them. Market data comes from DexScreener, an offchain API that cannot be re-read at a block.';
 
 export function inputManifest(raw: TokenInputs, engineVersion?: string): InputManifest {
   const i = effectiveInputs(raw, engineVersion);
-  const calls: ManifestSource[] = i.sources.map((s: SourceStatus) => ({ name: s.name, method: s.method, fetchedAt: s.fetchedAt, complete: s.complete, ...(s.error ? { error: s.error } : {}) }));
+  const calls: ManifestSource[] = i.sources.map((s: SourceStatus) => ({ name: s.name, method: s.method, fetchedAt: s.fetchedAt, complete: s.complete, ...(s.error ? { error: s.error } : {}), ...(s.atBlock ? { atBlock: s.atBlock } : {}) }));
   const marketStale = !!i.marketFetchedAt && Date.parse(i.now) - Date.parse(i.marketFetchedAt) > STALE_MS;
 
   const signals: ManifestRow[] = SIGNALS.map((s) => {
@@ -67,5 +73,5 @@ export function inputManifest(raw: TokenInputs, engineVersion?: string): InputMa
   });
 
   const n = (st: InputStatus) => signals.filter((r) => r.status === st).length;
-  return { evaluatedAt: i.now, policy: POLICY, signals, sources: calls, summary: { ok: n('ok'), noData: n('no_data'), sourceFailed: n('source_failed'), partial: n('partial'), stale: n('stale') } };
+  return { evaluatedAt: i.now, policy: POLICY, signals, sources: calls, summary: { ok: n('ok'), noData: n('no_data'), sourceFailed: n('source_failed'), partial: n('partial'), stale: n('stale') }, coverage: (() => { const used = signals.filter((r) => r.handling === 'used'); const w = SIGNALS.filter((s) => used.some((r) => r.signal === s.key)).reduce((a, s) => a + s.weight, 0); const t = SIGNALS.reduce((a, s) => a + s.weight, 0); return { signals: used.length, of: SIGNALS.length, weight: Math.round((w / t) * 100) / 100 }; })() };
 }

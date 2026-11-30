@@ -82,3 +82,30 @@ describe('engine 1.1.0: an approximate 0% top-10 share is not a perfect spread',
     expect(old.breakdown.find((b) => b.signal === 'top10_share')!.status).toBe('ok');
   });
 });
+
+describe('coverage and score range travel with the score', () => {
+  it('a score on fewer signals says so, with the range the dropped ones could have produced', () => {
+    const r = evaluate(fx('degraded')); // holder source down: holder signals dropped
+    expect(r.coverage.of).toBe(9);
+    expect(r.coverage.signals).toBeLessThan(9);
+    expect(r.coverage.weight).toBeLessThan(1);
+    expect(r.scoreRange!.low).toBeLessThanOrEqual(r.baseScore!);
+    expect(r.scoreRange!.high).toBeGreaterThanOrEqual(r.baseScore!);
+    expect(r.scoreRange!.high - r.scoreRange!.low).toBeCloseTo((1 - r.coverage.weight) * 100, -1);
+  });
+  it('full coverage has a zero-width range', () => {
+    const i = fx('zolva');
+    const r = evaluate(i);
+    if (r.coverage.signals === r.coverage.of) expect(r.scoreRange!.low).toBe(r.scoreRange!.high);
+  });
+});
+
+describe('block-pinned reads', () => {
+  it('carries the block a source read at into the manifest', () => {
+    const i = fx('degraded');
+    i.sources = i.sources.map((s) => (s.method === 'getHolders' ? { ...s, atBlock: '123456' } : s));
+    const m = inputManifest(i);
+    expect(m.sources.find((s) => s.method === 'getHolders')!.atBlock).toBe('123456');
+    expect(row(m, 'top10_share').sources[0]!.atBlock).toBe('123456');
+  });
+});
