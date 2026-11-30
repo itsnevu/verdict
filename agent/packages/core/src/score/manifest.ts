@@ -6,7 +6,7 @@ import { SIGNALS } from './signals.js';
  * - ok             the signal was computed
  * - no_data        every source it needs answered, the token just has nothing to measure yet (no sells, no pair age, ...)
  * - source_failed  a source it needs failed or timed out (see `errors`); the signal was left out, never counted as 0
- * - partial        a source answered with incomplete data and the value could not be computed from it
+ * - partial        a source answered with incomplete or approximate data (the value, if any, comes from it)
  * - stale          computed, but from market data older than STALE_MS
  */
 export type InputStatus = 'ok' | 'no_data' | 'source_failed' | 'partial' | 'stale';
@@ -36,6 +36,11 @@ export interface InputManifest {
 }
 
 const STALE_MS = 120_000;
+/** whether the collected inputs hold data for a source method */
+const HAS: Partial<Record<SourceMethod, (i: TokenInputs) => boolean>> = {
+  getMarket: (i) => i.market !== null, getHolders: (i) => i.holders !== null, getLaunchMeta: (i) => i.launch !== null,
+  getEarlyBuyers: (i) => i.earlyBuyers !== null, getContractFlags: (i) => i.contract !== null,
+};
 export const POLICY = 'Each source call is retried with backoff. A signal whose input still failed, timed out or does not exist is dropped and its weight is spread over the signals that have data; it is never counted as 0. confidence falls with every failed source.';
 
 export function inputManifest(i: TokenInputs): InputManifest {
@@ -45,20 +50,17 @@ export function inputManifest(i: TokenInputs): InputManifest {
   const signals: ManifestRow[] = SIGNALS.map((s) => {
     const raw = s.compute(i);
     const used = calls.filter((c) => s.needs.includes(c.method as SourceMethod));
-    const errors = [...new Set(used.filter((c) => c.error && !c.complete).map((c) => `${c.name}.${c.method}: ${c.error}`))];
-    const answered = used.filter((c) => !c.error || c.complete);
-    const fetchedAt = answered.map((c) => c.fetchedAt).sort().at(-1) ?? null;
-    // a method counts as failed when no source answered it completely and at least one errored
-    const failed = s.needs.some((m) => {
-      const forM = used.filter((c) => c.method === m);
-      return forM.length > 0 && !forM.some((c) => c.complete) && forM.some((c) => c.error);
-    });
-    const allComplete = s.needs.every((m) => used.some((c) => c.method === m && c.complete));
+    const errors = [...new Set(used.filter((c) => c.error).map((c) => `${c.name}.${c.method}: ${c.error}`))];
+    // did the engine actually receive data for each input this signal needs, and was it complete?
+    const got = s.needs.map((m) => ({ m, data: HAS[m]?.(i) ?? false, complete: used.some((c) => c.method === m && c.complete) }));
+    const fetchedAt = used.filter((c) => c.complete || got.find((g) => g.m === c.method)?.data).map((c) => c.fetchedAt).sort().at(-1) ?? null;
+    const anyData = got.some((g) => g.data);
+    const incomplete = got.some((g) => g.data && !g.complete);
     let status: InputStatus;
-    if (raw !== null) status = marketStale && s.needs.includes('getMarket') ? 'stale' : 'ok';
-    else if (failed) status = 'source_failed';
-    else if (allComplete || used.length === 0) status = 'no_data';
-    else status = 'partial';
+    if (raw !== null) status = incomplete ? 'partial' : marketStale && s.needs.includes('getMarket') ? 'stale' : 'ok';
+    else if (!anyData && used.some((c) => c.error)) status = 'source_failed';
+    else if (incomplete) status = 'partial';
+    else status = 'no_data';
     return { signal: s.key, status, value: raw === null ? null : Math.round(raw * 1e4) / 1e4, handling: raw === null ? 'dropped_reweighted' : 'used', needs: s.needs, fetchedAt, sources: used, errors };
   });
 

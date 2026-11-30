@@ -12,6 +12,7 @@ describe('input manifest: a failed source is never read as token behaviour', () 
     const m = inputManifest(fx('degraded')); // holder source down, market fine
     const top10 = row(m, 'top10_share');
     expect(top10).toMatchObject({ status: 'source_failed', value: null, handling: 'dropped_reweighted' });
+    expect(row(m, 'holder_growth_24h').status).toBe('source_failed');
     expect(top10.errors.join(' ')).toMatch(/holder source down/);
     const liq = row(m, 'liq_ratio');
     expect(liq).toMatchObject({ status: 'ok', handling: 'used', value: 0.2 });
@@ -31,6 +32,18 @@ describe('input manifest: a failed source is never read as token behaviour', () 
     const i = fx('degraded');
     i.marketFetchedAt = '2026-11-16T11:50:00.000Z';
     expect(row(inputManifest(i), 'liq_ratio').status).toBe('stale');
+  });
+});
+
+describe('approximate data is partial, not ok', () => {
+  it('a value computed from an incomplete holder answer is partial, with the source note', () => {
+    const i = fx('degraded');
+    i.holders = { top10Share: 0.3, devShare: null, holderCount: 40, holderCount24hAgo: null, approximate: true } as TokenInputs['holders'];
+    i.sources = i.sources.map((s) => (s.method === 'getHolders' ? { ...s, error: 'approximate' } : s));
+    const m = inputManifest(i);
+    expect(row(m, 'top10_share')).toMatchObject({ status: 'partial', handling: 'used', value: 0.3 });
+    expect(row(m, 'top10_share').fetchedAt).not.toBeNull();
+    expect(row(m, 'dev_share').status).toBe('partial');
   });
 });
 

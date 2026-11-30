@@ -10,6 +10,8 @@ export interface Meta {
   costUnits: number;
   degraded: boolean;
   agentId?: string | null;
+  /** per-status signal counts of the input manifest, on scored tools (see data.inputs for the full manifest) */
+  inputs?: { ok: number; noData: number; sourceFailed: number; partial: number; stale: number };
 }
 
 export interface NextAction {
@@ -77,6 +79,7 @@ export function meta(p: Partial<Meta> & { costUnits: number }): Meta {
     costUnits: p.costUnits,
     degraded: p.degraded ?? sources.some((s) => !s.complete),
     agentId: p.agentId ?? null,
+    ...(p.inputs ? { inputs: p.inputs } : {}),
   };
 }
 
