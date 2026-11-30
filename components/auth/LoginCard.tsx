@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { BookOpen, Fingerprint, KeyRound, Loader2, Lock, Mail, ScanLine, ScrollText, Wallet } from 'lucide-react';
 import { Mark } from '../Logo';
 import { docsHref, siteHref } from '@/lib/site-data';
-import { ethereum, requestAccount } from '@/lib/wallet';
+import { discoverWallets, ethereum, requestAccount, useWallet, type Announced } from '@/lib/wallet';
 
 type Signed = { message: string; signature: string };
 type Step = 'start' | 'invite' | 'busy';
@@ -44,11 +44,12 @@ const PUBLIC_OPEN_AT = Date.parse('2026-11-30T00:00:00Z');
 const isMobile = () => /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
 
 /** Wallet apps' documented links that open a page inside their built-in browser (where window.ethereum exists). */
-const WALLET_APPS: { name: string; link: (url: string) => string }[] = [
-  { name: 'MetaMask', link: (u) => `https://metamask.app.link/dapp/${u.replace(/^https?:\/\//, '')}` },
-  { name: 'OKX Wallet', link: (u) => `okx://wallet/dapp/url?dappUrl=${encodeURIComponent(u)}` },
-  { name: 'Trust Wallet', link: (u) => `https://link.trustwallet.com/open_url?coin_id=60&url=${encodeURIComponent(u)}` },
-  { name: 'Coinbase Wallet', link: (u) => `https://go.cb-w.com/dapp?cb_url=${encodeURIComponent(u)}` },
+const WALLET_APPS: { name: string; logo: string; link: (url: string) => string }[] = [
+  { name: 'MetaMask', logo: 'metamask', link: (u) => `https://metamask.app.link/dapp/${u.replace(/^https?:\/\//, '')}` },
+  { name: 'Phantom', logo: 'phantom', link: (u) => `https://phantom.app/ul/browse/${encodeURIComponent(u)}?ref=${encodeURIComponent(new URL(u).origin)}` },
+  { name: 'OKX Wallet', logo: 'okx', link: (u) => `okx://wallet/dapp/url?dappUrl=${encodeURIComponent(u)}` },
+  { name: 'Trust Wallet', logo: 'trust', link: (u) => `https://link.trustwallet.com/open_url?coin_id=60&url=${encodeURIComponent(u)}` },
+  { name: 'Coinbase Wallet', logo: 'coinbase', link: (u) => `https://go.cb-w.com/dapp?cb_url=${encodeURIComponent(u)}` },
 ];
 
 /**
@@ -64,6 +65,9 @@ export default function LoginCard() {
   const [openIn, setOpenIn] = useState(false);
   // read the clock after mount (the server-rendered HTML is the invite-only copy), and flip at the launch moment
   const [open, setOpen] = useState(false);
+  // installed wallet extensions, each with its own name and logo
+  const [wallets, setWallets] = useState<Announced[]>([]);
+  useEffect(() => discoverWallets(setWallets), []);
   useEffect(() => {
     const left = PUBLIC_OPEN_AT - Date.now();
     if (left <= 0) { setOpen(true); return; }
@@ -83,8 +87,9 @@ export default function LoginCard() {
     setSigned(null); setStep('start'); setError(ERR[c] ?? j.error?.message ?? 'Sign-in failed. Try again.');
   }
 
-  async function signIn(code?: string) {
+  async function signIn(code?: string, w?: Announced) {
     setError(null); setSoon(null);
+    if (w) useWallet(w.provider);
     if (!ethereum()) {
       // a phone browser (Safari, Chrome, the X or Telegram in-app browser) has no wallet: offer to reopen this page in a wallet app's browser
       if (isMobile()) { setOpenIn(true); return; }
@@ -142,9 +147,15 @@ export default function LoginCard() {
             <p className="auth-sub">{open ? 'Sign in with your wallet. New here? Your account is made on first sign-in.' : <>Sign in with your wallet. New here? You&rsquo;ll need an invite code.</>}</p>
           </div>
           <div className="auth-stack">
-            <button type="button" className="auth-btn primary" onClick={() => signIn()} disabled={busy} aria-busy={busy}>
-              {busy ? <Loader2 className="auth-spin" aria-hidden /> : <Wallet aria-hidden />}{busy ? 'Check your wallet…' : 'Continue with a Wallet'}
-            </button>
+            {wallets.length ? wallets.map((w) => (
+              <button key={w.info.rdns} type="button" className="auth-btn auth-wallet" onClick={() => signIn(undefined, w)} disabled={busy} aria-busy={busy}>
+                {w.info.icon ? <img src={w.info.icon} alt="" width={20} height={20} /> : <Wallet aria-hidden />}{busy ? 'Check your wallet…' : w.info.name}
+              </button>
+            )) : (
+              <button type="button" className="auth-btn primary" onClick={() => signIn()} disabled={busy} aria-busy={busy}>
+                {busy ? <Loader2 className="auth-spin" aria-hidden /> : <Wallet aria-hidden />}{busy ? 'Check your wallet…' : 'Continue with a Wallet'}
+              </button>
+            )}
             <p className="auth-or"><span>or</span></p>
             {/* a phone without a wallet: scan the code a signed-in computer shows (Sign in on phone) */}
             <Link href="/pair" className="auth-btn"><ScanLine aria-hidden />Scan a code from your computer</Link>
@@ -155,7 +166,7 @@ export default function LoginCard() {
             <div className="auth-stack" role="region" aria-label="Open in a wallet app">
               <p className="auth-sub">No wallet in this browser. Open Quarn inside your wallet app to sign in:</p>
               {WALLET_APPS.map((w) => (
-                <a key={w.name} className="auth-btn" href={w.link(window.location.href)}><Wallet aria-hidden />Open in {w.name}</a>
+                <a key={w.name} className="auth-btn auth-wallet" href={w.link(window.location.href)}><img src={`/wallets/${w.logo}.png`} alt="" width={20} height={20} />Open in {w.name}</a>
               ))}
               <button type="button" className="auth-link" onClick={() => { void navigator.clipboard?.writeText(window.location.href).then(() => setSoon('Link copied: paste it in your wallet app’s browser.')).catch(() => {}); }}>Other wallet? Copy the link</button>
             </div>

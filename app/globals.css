@@ -860,6 +860,8 @@ main:focus { outline: none; }
 .auth-stack { display: grid; gap: 10px; }
 .auth-btn { display: flex; align-items: center; justify-content: center; gap: 9px; height: 40px; border-radius: var(--r-md); border: 1px solid var(--border-line); background: rgba(255, 255, 255, .025); color: var(--text-primary); font: 500 14px/1 var(--sans); transition: background-color .14s var(--ease), border-color .14s var(--ease); }
 .auth-btn svg { width: 15px; height: 15px; }
+.auth-btn.auth-wallet { justify-content: flex-start; padding: 0 14px; }
+.auth-btn.auth-wallet img { width: 20px; height: 20px; border-radius: 5px; flex: none; }
 .auth-btn:hover { background: rgba(255, 255, 255, .05); border-color: var(--border-strong); }
 .auth-btn.primary { background: var(--accent); border-color: var(--accent); color: #0D0A1A; }
 .auth-btn.primary:hover { background: #AE93FF; }

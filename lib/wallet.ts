@@ -10,9 +10,36 @@ export const ELYSIUM = {
 };
 export const EXPLORER = 'https://elysium.kinetiq.xyz/explorer';
 
+/** A wallet extension that announced itself (EIP-6963). `icon` is the wallet's own logo, sent by the wallet. */
+export type WalletInfo = { uuid: string; name: string; icon: string; rdns: string };
+export type Announced = { info: WalletInfo; provider: Eip1193 };
+
+let chosen: Eip1193 | null = null;
+/** Use this wallet from now on (several extensions can be installed; window.ethereum is whichever won the race). */
+export function useWallet(p: Eip1193) { chosen = p; }
+
 export function ethereum(): Eip1193 | null {
   if (typeof window === 'undefined') return null;
-  return ((window as unknown as { ethereum?: Eip1193 }).ethereum) ?? null;
+  return chosen ?? ((window as unknown as { ethereum?: Eip1193 }).ethereum) ?? null;
+}
+
+/**
+ * Every installed EVM wallet, each under its own name and logo (EIP-6963: Rabby, MetaMask, Phantom, OKX, Coinbase, ...).
+ * Calls `on` with the full list each time another wallet answers; returns a stop function.
+ */
+export function discoverWallets(on: (list: Announced[]) => void): () => void {
+  const found = new Map<string, Announced>();
+  const onAnnounce = (e: Event) => {
+    const d = (e as CustomEvent<Announced>).detail;
+    if (!d?.info?.rdns || !d.provider || found.has(d.info.rdns)) return;
+    // only data: images, so a wallet's logo can never load anything from the network
+    if (!/^data:image\/(svg\+xml|png|webp|jpeg|gif)[;,]/i.test(d.info.icon ?? '')) d.info = { ...d.info, icon: '' };
+    found.set(d.info.rdns, d);
+    on([...found.values()]);
+  };
+  window.addEventListener('eip6963:announceProvider', onAnnounce);
+  window.dispatchEvent(new Event('eip6963:requestProvider'));
+  return () => window.removeEventListener('eip6963:announceProvider', onAnnounce);
 }
 
 export async function requestAccount(): Promise<string> {
