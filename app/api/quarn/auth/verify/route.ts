@@ -3,6 +3,7 @@ import { SESSION_COOKIE, api, fail, sameOrigin, unreachable } from '@/lib/server
 import { COOKIE_NAME, issue } from '@/lib/server/session';
 import { warmTool } from '@/lib/server/toolcache';
 import { clientIp } from '@/lib/server/ratelimit';
+import { setWho } from '@/lib/server/whohint';
 
 /** Verifies the signed Sign-In with Ethereum message and keeps the session in an httpOnly cookie. */
 export async function POST(req: Request) {
@@ -22,6 +23,7 @@ export async function POST(req: Request) {
   res.cookies.set(COOKIE_NAME, s.cookie.slice(COOKIE_NAME.length + 1), {
     httpOnly: true, sameSite: 'lax', path: '/', secure: process.env.NODE_ENV === 'production', maxAge: s.maxAge,
   });
+  setWho(res, req, body.data.address, s.maxAge);
   // start reading this wallet's holdings and approvals now: by the time the dashboard has loaded and asks, they are
   // usually in the tool cache (same args as the dashboard's calls, so the keys match). Fire and forget.
   // charged to this user's own quota (their new session), like the dashboard's own calls would be

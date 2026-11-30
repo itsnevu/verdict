@@ -12,6 +12,10 @@ const XIcon = () => <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden>
 export default function Header() {
   const path = usePathname();
   const [open, setOpen] = useState(false);
+  // signed in on app.*: a readable hint cookie on .quarn.xyz holds the wallet (see lib/server/whohint.ts)
+  const [who, setWho] = useState<string | null>(null);
+  useEffect(() => { const m = document.cookie.match(/(?:^|; )qrn_who=(0x[0-9a-f]{40})/); setWho(m ? m[1] : null); }, []);
+  const short = who ? `${who.slice(0, 6)}…${who.slice(-4)}` : null;
   const [scrolled, setScrolled] = useState(false);
   const burger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLElement>(null);
@@ -47,7 +51,7 @@ export default function Header() {
           </nav>
           <div className="hdr-cta">
             {brand.xUrl && <a href={brand.xUrl} target="_blank" rel="noreferrer" className="hdr-x" aria-label="Quarn on X (@QuarnAgent)" title="@QuarnAgent on X"><XIcon /></a>}
-            <Link href={appHref('/login')} className="hdr-login">Log in</Link>
+            {who ? <a href={appHref('/')} className="hdr-login hdr-who" title={who}><span className="hdr-dot" aria-hidden />{short}</a> : <Link href={appHref('/login')} className="hdr-login">Log in</Link>}
             <ButtonLink href={cta.docs.href} variant="outline" size="sm">{cta.docs.label}</ButtonLink>
             <ButtonLink href={cta.primary.href} size="sm">{cta.primary.label}</ButtonLink>
           </div>
@@ -65,7 +69,7 @@ export default function Header() {
         <div className="cta-row" onClick={() => setOpen(false)}>
           <ButtonLink href={cta.primary.href} block>{cta.primary.label}</ButtonLink>
           <ButtonLink href={cta.docs.href} variant="outline" block>{cta.docs.label}</ButtonLink>
-          <ButtonLink href={appHref('/login')} variant="ghost" block>Log in</ButtonLink>
+          <ButtonLink href={appHref(who ? '/' : '/login')} variant="ghost" block>{who ? `Dashboard · ${short}` : 'Log in'}</ButtonLink>
         </div>
         {brand.xUrl && <a href={brand.xUrl} target="_blank" rel="noreferrer" className="mnav-x"><XIcon /> Follow @QuarnAgent</a>}
       </nav>

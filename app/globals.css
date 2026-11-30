@@ -1226,3 +1226,6 @@ code, pre, kbd, samp, .codeblock, .code { font-family: var(--font-mono), "IBM Pl
 .sp-kind, .sp-st { font: 500 11px/1 var(--sans); padding: 4px 7px; border-radius: 999px; border: 1px solid var(--border-line); color: var(--text-muted); flex: none; }
 .sp-t p { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13.5px; color: var(--text-soft); }
 .sp-t footer { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 12px; color: var(--text-dim); align-items: center; }
+
+.hdr-who { display: inline-flex; align-items: center; gap: 7px; font-family: var(--mono); font-size: 13px; }
+.hdr-dot { width: 7px; height: 7px; border-radius: 50%; background: #4ADE80; box-shadow: 0 0 0 3px rgba(74, 222, 128, .18); }
