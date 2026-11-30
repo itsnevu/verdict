@@ -20,6 +20,15 @@ export function logoTitle(name: LogoName) {
 /** Decorative by default; pass `label` when the logo stands alone without visible text. */
 export default function BrandLogo({ name, size = 16, label, className }: { name: LogoName; size?: number; label?: string; className?: string }) {
   const l = LOGOS[name];
+  // The Elysium mark appears hundreds of times on the landing page; inlined, its 2.4 KB path made the HTML ~950 KB and
+  // capped how many visitors the server could answer. One cached file, painted in the text color through a mask.
+  if (name === 'elysium') {
+    const m = 'url(/brand/elysium-mark.svg) center / contain no-repeat';
+    return (
+      <span className={className ? `brand-mask ${className}` : 'brand-mask'} role={label ? 'img' : undefined} aria-label={label} aria-hidden={label ? undefined : true}
+        style={{ display: 'inline-block', flex: 'none', width: size, height: size, background: 'currentColor', mask: m, WebkitMask: m }} />
+    );
+  }
   return (
     <svg width={size} height={size} viewBox={l.viewBox} fill="currentColor" fillRule={l.evenodd ? 'evenodd' : undefined}
       className={className} role={label ? 'img' : undefined} aria-label={label} aria-hidden={label ? undefined : true}>

@@ -9,6 +9,8 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  // Caddy compresses (zstd/gzip, all cores); gzip here would run on Node's single thread for every page
+  compress: false,
   serverExternalPackages: ['better-sqlite3', 'pg'],
   async headers() {
     return [

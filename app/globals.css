@@ -1174,3 +1174,9 @@ code, pre, kbd, samp, .codeblock, .code { font-family: var(--font-mono), "IBM Pl
 .pair-wait { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 6px 0 0; font-size: 13px; color: var(--text-soft); }
 .pair-wait svg { width: 15px; height: 15px; }
 .auth-spin { animation: spin .8s linear infinite; }
+/* the Elysium mark is a masked <span class="brand-mask"> (components/BrandLogos.tsx), not an <svg>: same looks as the svg rules above */
+.hero-trust .brand-mask { color: var(--text-primary); }
+.hero-trust .logo-row .brand-mask { color: var(--text-soft); transition: color .14s var(--ease); }
+.hero-trust .logo-row .brand-mask:hover { color: var(--text-primary); }
+.sk-l small .brand-mask { width: 11px !important; height: 11px !important; opacity: .7; }
+.cm-tok-sub .brand-mask { flex: none; color: var(--text-soft); }
