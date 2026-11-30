@@ -830,6 +830,8 @@ body.db-resizing-y, body.db-resizing-y * { cursor: row-resize !important; user-s
 .us-row .t { color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .us-row .bad { color: #FF6B78; }
 .us-row.us-src { grid-template-columns: minmax(0, 1fr) 80px; }
+.us-row.us-top { grid-template-columns: 28px minmax(0, 1fr) 60px 60px 50px 90px; }
+.us-row.us-top > span:nth-child(2) { text-align: left; }
 
 /* token header: one row on a wide panel. Stats shrink and wrap inside their own column; id and buttons never break.
    On a narrow panel (phones) globals.css wraps it instead: stats on their own row, buttons below the name */

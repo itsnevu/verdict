@@ -86,6 +86,17 @@ export default function Usage() {
             </svg>
           </section>
 
+          <section className="us-card" aria-label="Most checked tokens, last 7 days">
+            <div className="us-card-h"><h2>Most checked tokens · 7 days</h2><span className="db-hint">ranked by people, not clicks</span></div>
+            <div className="us-table">
+              <div className="us-row us-top th"><span>#</span><span>Token</span><span>People</span><span>Checks</span><span>Score</span><span>Label</span></div>
+              {u.topTokens.length ? u.topTokens.map((t, i) => (
+                <div key={t.addr} className="us-row us-top"><span>{i + 1}</span><span className="t" title={t.addr}>{t.symbol ?? `${t.addr.slice(0, 6)}…${t.addr.slice(-4)}`}</span><span>{fmt(t.checkers)}</span><span>{fmt(t.checks)}</span><span>{t.score ?? '–'}</span><span className={t.label === 'COLLAPSING' || t.label === 'DEAD' ? 'bad' : ''}>{t.label ?? '–'}</span></div>
+              )) : <p className="db-empty">No token checks in the last 7 days.</p>}
+            </div>
+            <p className="db-hint" style={{ marginTop: 8 }}>People = distinct signed-in wallets, API keys or IPs. Landing-page checks without sign-in may share one bucket.</p>
+          </section>
+
           <div className="us-split">
             <section className="us-card" aria-label="Tools, last 7 days">
               <div className="us-card-h"><h2>Tools Â· 7 days</h2><span className="db-hint">{u.tools.length} used</span></div>

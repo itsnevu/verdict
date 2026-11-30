@@ -188,7 +188,7 @@ usage_role() {
   docker exec -i quarn-postgres-1 psql -q -U verdict -d verdict -v ON_ERROR_STOP=1 -v pw="$pw" >/dev/null <<'SQL' || warn "usage role not ready yet (tables may still be missing); it is retried on the next api deploy"
 SELECT format('CREATE ROLE quarn_usage LOGIN PASSWORD %L', :'pw') WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'quarn_usage') \gexec
 SELECT format('ALTER ROLE quarn_usage PASSWORD %L', :'pw') \gexec
-GRANT SELECT ON agent_calls, users, user_keys TO quarn_usage;
+GRANT SELECT ON agent_calls, users, user_keys, tokens, scores TO quarn_usage;
 SQL
 }
 

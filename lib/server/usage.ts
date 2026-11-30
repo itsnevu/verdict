@@ -25,6 +25,8 @@ export type Usage = {
   sources: { agent: string; calls: number }[];
   dashboard: { users: number; new1: number; new7: number; active1: number; active7: number; keys: number; signups: { day: string; n: number }[] };
   installs: { all: number; d7: number; uniqueToday: number; daily: Record<string, number> };
+  /** Most-checked tokens over 7 days, ranked by distinct checkers (one wallet / key / IP counts once), then by checks. */
+  topTokens: { addr: string; symbol: string | null; checks: number; checkers: number; score: number | null; label: string | null }[];
   db: boolean;
 };
 
@@ -38,13 +40,13 @@ export async function readUsage(): Promise<Usage> {
   };
   const empty: Usage = {
     calls: { all: 0, d1: 0, d7: 0, d30: 0, errors7: 0 }, callers: { all: 0, d1: 0, d7: 0, d30: 0, keyed30: 0 },
-    daily: [], tools: [], sources: [], dashboard: { users: 0, new1: 0, new7: 0, active1: 0, active7: 0, keys: 0, signups: [] }, installs: ins, db: false,
+    daily: [], tools: [], sources: [], dashboard: { users: 0, new1: 0, new7: 0, active1: 0, active7: 0, keys: 0, signups: [] }, installs: ins, topTokens: [], db: false,
   };
   const p = pool();
   if (!p) return empty;
 
   const n = (v: unknown) => Number(v ?? 0);
-  const [tot, tools, daily, sources, dash, signups] = await Promise.all([
+  const [tot, tools, daily, sources, dash, signups, top] = await Promise.all([
     p.query(`SELECT count(*) a,
       count(*) FILTER (WHERE ts > now() - interval '1 day') d1, count(*) FILTER (WHERE ts > now() - interval '7 days') d7,
       count(*) FILTER (WHERE ts > now() - interval '30 days') d30, count(*) FILTER (WHERE NOT ok AND ts > now() - interval '7 days') e7,
@@ -63,6 +65,12 @@ export async function readUsage(): Promise<Usage> {
       (SELECT count(*) FROM users WHERE last_login_at > now() - interval '1 day') active1, (SELECT count(*) FROM users WHERE last_login_at > now() - interval '7 days') active7,
       (SELECT count(*) FROM user_keys WHERE revoked_at IS NULL) keys`),
     p.query(`SELECT to_char(date_trunc('day', created_at), 'YYYY-MM-DD') AS day, count(*) n FROM users WHERE created_at > now() - interval '30 days' GROUP BY 1 ORDER BY 1`),
+    // every successful tool call on a token address counts as a check; tokens / scores add the symbol and latest rating
+    p.query(`SELECT c.addr, count(*) checks, count(DISTINCT ${CALLER}) checkers, t.symbol, s.score, s.label
+      FROM agent_calls c LEFT JOIN tokens t ON t.addr = c.addr
+      LEFT JOIN LATERAL (SELECT score, label FROM scores WHERE addr = c.addr ORDER BY ts DESC LIMIT 1) s ON true
+      WHERE c.ok AND c.addr IS NOT NULL AND c.ts > now() - interval '7 days'
+      GROUP BY c.addr, t.symbol, s.score, s.label ORDER BY checkers DESC, checks DESC LIMIT 25`).catch(() => ({ rows: [] as Record<string, unknown>[] })),
   ]);
   const t = tot.rows[0];
   // 30 days, oldest first, zeros filled in so the chart has no gaps
@@ -79,6 +87,7 @@ export async function readUsage(): Promise<Usage> {
       signups: (() => { const m = new Map(signups.rows.map((r) => [r.day as string, n(r.n)])); return days.map((d) => ({ day: d, n: m.get(d) ?? 0 })); })(),
     },
     installs: ins,
+    topTokens: top.rows.map((r) => ({ addr: String(r.addr), symbol: (r.symbol as string | null) ?? null, checks: n(r.checks), checkers: n(r.checkers), score: r.score == null ? null : n(r.score), label: (r.label as string | null) ?? null })),
     db: true,
   };
 }
