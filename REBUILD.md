@@ -22,7 +22,7 @@ The pre-rebuild uncommitted edits are saved as a git stash entry: `git stash lis
 | `/` Arcade | game | 3 missions, Y/N/A gate, ask/edits/auto modes | missions | KEEP missions + gate, DROP badges, sound, confetti, speedrun | "Try the gate" section |
 | `/` Toolkit | cards | sample scans, gate modes, explain bars, VERDICT.md rules, watch, clients, 31 tools | samples, rules, watch text | MERGE | showcase mockups (Judge, Act) + console mock + docs |
 | `/` Onchain | feature | Solidity snippet, verify walkthrough, contract notice | snippet, steps, notice | KEEP | Oracle section |
-| `/` Roadmap | tabs | 3 levels with statuses, $VDCT accordion | levels, token stages | DROP levels (stale: all 36 capabilities are live), MERGE $VDCT notice | FAQ |
+| `/` Roadmap | tabs | 3 levels with statuses, $QRN accordion | levels, token stages | DROP levels (stale: all 36 capabilities are live), MERGE $QRN notice | FAQ |
 | `/` Install | CTA | platform tabs, steps, lock WebGL | steps | MERGE | Connect section |
 | `/` Footer | footer | 3 link columns (all "soon"), glitch wordmark, legal | tagline, legal line | MERGE | 4-column footer + live API status |
 | `components/sections/Nexus.tsx` | unused | not rendered | demo numbers | DROP | numbers were illustrative, not real |

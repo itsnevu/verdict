@@ -11,3 +11,4 @@ data/
 
 # CLI tarball, built on deploy and served at /quarn.tgz
 cli/*.tgz
+launch/
