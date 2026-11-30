@@ -104,13 +104,14 @@ export const TOOL_DEFS = [
       if (!rec) throw errors.notFoundGeneric(a.at ? `a rating for ${address} at ${a.at}` : `a stored rating for ${address} (scan it first)`);
       const again = evaluate(rec.inputs, rec.score.engineVersion);
       const stored = { score: rec.score.score, label: rec.score.label, confidence: rec.score.confidence, engineVersion: rec.score.engineVersion };
-      const recomputed = { score: again.score, label: again.label, confidence: again.confidence, engineVersion: ENGINE_VERSION };
+      // re-run with the engine version that made the rating, so an engine upgrade never turns an honest rating into a mismatch
+      const recomputed = { score: again.score, label: again.label, confidence: again.confidence, engineVersion: rec.score.engineVersion };
       const match = stored.score === recomputed.score && stored.label === recomputed.label;
       const sameEngine = stored.engineVersion === ENGINE_VERSION;
       const manifest = inputManifest(rec.inputs, rec.score.engineVersion);
       const brief = match
-        ? `Verified: the stored ${tokenName(rec.score.symbol, address)} rating (${stored.score}, ${stored.label}) is exactly what engine ${ENGINE_VERSION} gives its recorded inputs. ${manifest.summary.ok} signal(s) ok, ${manifest.summary.sourceFailed} source failure(s), ${manifest.summary.partial} partial.`
-        : `Mismatch: stored ${stored.score} (${stored.label}, engine ${stored.engineVersion}) but the recorded inputs now give ${recomputed.score} (${recomputed.label}, engine ${ENGINE_VERSION})${sameEngine ? '' : '; the engine version changed since'}.`;
+        ? `Verified: the stored ${tokenName(rec.score.symbol, address)} rating (${stored.score}, ${stored.label}) is exactly what engine ${stored.engineVersion} gives its recorded inputs${sameEngine ? '' : ` (current engine is ${ENGINE_VERSION}; scan again for a rating under it)`}. ${manifest.summary.ok} signal(s) ok, ${manifest.summary.sourceFailed} source failure(s), ${manifest.summary.partial} partial.`
+        : `Mismatch: stored ${stored.score} (${stored.label}) but engine ${stored.engineVersion} gives the recorded inputs ${recomputed.score} (${recomputed.label}).`;
       return {
         data: { address, evaluatedAt: rec.inputs.now, match, sameEngine, stored, recomputed, inputsHash: inputsHash(rec.inputs), inputs: rec.inputs, manifest },
         brief,
