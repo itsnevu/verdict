@@ -81,7 +81,7 @@ async function load(u: URL): Promise<{ buf: Buffer | null; status: number }> {
 }
 
 export async function GET(req: Request) {
-  const blocked = await limit('chain'); if (blocked) return blocked
+  const blocked = await limit('img'); if (blocked) return blocked
   const raw = new URL(req.url).searchParams.get('u') ?? ''
   let u: URL
   try { u = new URL(raw) } catch { return new Response('bad url', { status: 400 }) }

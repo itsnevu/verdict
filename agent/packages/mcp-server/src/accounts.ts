@@ -17,6 +17,23 @@ export const NONCE_TTL_MS = 10 * 60_000;
 /** publicOpenAt: ISO time from which a new wallet signs up without an invite (unset or unparsable = invite-only). */
 export interface AccountsConfig { domain: string; sessionTtlHours: number; maxKeysPerUser: number; publicOpenAt?: string }
 
+/**
+ * Open sign-up: at most SIGNUPS_PER_IP new accounts per IP per 24 h, so one person cannot mint wallet after wallet
+ * for fresh quotas. High enough for a shared mobile network (CGNAT); invite holders and existing wallets never count.
+ * In memory: the API is one process, and a restart only forgets a day of counts.
+ */
+export const SIGNUPS_PER_IP = 10;
+const signups = new Map<string, number[]>();
+const DAY = 86_400_000;
+function signupAllowed(ip: string | undefined, now: number) {
+  if (!ip) return true;
+  const hits = (signups.get(ip) ?? []).filter((t) => now - t < DAY);
+  signups.set(ip, hits);
+  if (signups.size > 50_000) for (const [k, v] of signups) if (!v.some((t) => now - t < DAY)) signups.delete(k);
+  return hits.length < SIGNUPS_PER_IP;
+}
+const noteSignup = (ip: string | undefined, now: number) => { if (ip) signups.set(ip, [...(signups.get(ip) ?? []), now]); };
+
 export const isPublicOpen = (cfg: AccountsConfig, now = Date.now()) => {
   const t = cfg.publicOpenAt ? Date.parse(cfg.publicOpenAt) : NaN;
   return Number.isFinite(t) && now >= t;
@@ -42,7 +59,7 @@ export async function issueNonce(store: Store, now = Date.now()) {
   return nonce;
 }
 
-export async function signIn(store: Store, cfg: AccountsConfig, input: { message?: unknown; signature?: unknown; invite?: unknown }, now = Date.now()):
+export async function signIn(store: Store, cfg: AccountsConfig, input: { message?: unknown; signature?: unknown; invite?: unknown }, now = Date.now(), ip?: string):
   Promise<{ ok: true; token: string; address: string; expiresAt: string; created: boolean } | Fail> {
   if (typeof input.message !== 'string' || typeof input.signature !== 'string' || !/^0x[0-9a-fA-F]+$/.test(input.signature)) {
     return fail(400, 'BAD_REQUEST', 'send the signed message and its signature');
@@ -66,10 +83,20 @@ export async function signIn(store: Store, cfg: AccountsConfig, input: { message
   // from publicOpenAt on, sign-up is open: a new wallet needs no invite (and any code it sends is ignored)
   const open = isPublicOpen(cfg, now);
   if (!existing && !invite && !open) return fail(403, 'INVITE_REQUIRED', 'Quarn is invite-only for now. Enter your invite code.');
+  const SIGNUP_LIMIT = () => fail(429, 'SIGNUP_LIMIT', 'Too many new accounts from this network today. Try again tomorrow, or sign in with a wallet that already has an account.');
+  // checked before the nonce is spent, so the message can be retried later
+  if (!existing && !invite && !signupAllowed(ip, now)) return SIGNUP_LIMIT();
 
   if (!(await store.takeNonce(m.nonce, nowIso))) return fail(401, 'NONCE_INVALID', 'this sign-in request was already used or expired; sign again');
   if (!existing) {
-    if (!open && !(await store.redeemInvite(inviteHash(invite), nowIso))) return fail(403, 'INVITE_INVALID', 'that invite code is not valid, used up or expired');
+    // a valid invite always works and is not counted; without one (public sign-up) the per-IP cap applies,
+    // also when a made-up code is sent to dodge it
+    const viaInvite = invite ? await store.redeemInvite(inviteHash(invite), nowIso) : false;
+    if (!viaInvite) {
+      if (!open) return fail(403, 'INVITE_INVALID', 'that invite code is not valid, used up or expired');
+      if (!signupAllowed(ip, now)) return SIGNUP_LIMIT();
+      noteSignup(ip, now);
+    }
     await store.createUser({ address, createdAt: nowIso, lastLoginAt: nowIso });
   } else {
     await store.touchUser(address, nowIso);

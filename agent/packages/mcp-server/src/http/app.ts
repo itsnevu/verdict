@@ -98,7 +98,7 @@ export function buildApp(svc: QuarnService, o: { trustProxyHops?: number; accoun
   });
   app.post('/v1/auth/verify', async (req, reply) => {
     if (!(await limit(req, reply, 'auth'))) return reply;
-    const r = await signIn(svc.store, acc, (req.body ?? {}) as Record<string, unknown>);
+    const r = await signIn(svc.store, acc, (req.body ?? {}) as Record<string, unknown>, Date.now(), req.ip);
     if (!r.ok) return accErr(reply, r.status, r.code, r.message);
     return reply.header('Cache-Control', 'no-store').send({ data: { token: r.token, address: r.address, expiresAt: r.expiresAt, created: r.created } });
   });

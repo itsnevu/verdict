@@ -1,7 +1,8 @@
-type Bucket = 'read' | 'chain' | 'tool' | 'heavy' | 'pair' | 'pairpoll'
+type Bucket = 'read' | 'chain' | 'tool' | 'heavy' | 'pair' | 'pairpoll' | 'img'
 
 // pair: claiming or redeeming a phone sign-in code, per IP; pairpoll: the phone asking whether it was approved (every 2 s)
-const LIMITS: Record<Bucket, number> = { read: 30, chain: 120, tool: 60, heavy: 20, pair: 10, pairpoll: 60 }
+// img: token logos (cached, cheap) get their own bucket so a feed full of avatars never eats the chain budget
+const LIMITS: Record<Bucket, number> = { read: 90, chain: 120, tool: 60, heavy: 20, pair: 10, pairpoll: 60, img: 600 }
 
 const g = globalThis as any
 if (!g.__rl) g.__rl = new Map<string, number[]>()
@@ -22,6 +23,12 @@ function keyOf(req: Request, sessionId: string | null) {
     }
   }
   return 'ip:local'
+}
+
+/** The visitor's IP as the proxy reported it (TRUST_PROXY=1), or null when unknown. */
+export function clientIp(req: Request): string | null {
+  const k = keyOf(req, null)
+  return k.startsWith('ip:') && k !== 'ip:local' ? k.slice(3) : null
 }
 
 function check(req: Request, bucket: Bucket, sessionId: string | null = null) {

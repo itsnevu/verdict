@@ -48,8 +48,25 @@ export default function Usage() {
             <div className="us-tile hot"><small>Active agents · 7 days</small><b>{fmt(u.callers.d7)}</b><span>{fmt(u.callers.d1)} today · {fmt(u.callers.d30)} in 30 days</span></div>
             <div className="us-tile"><small>Tool calls · 7 days</small><b>{fmt(u.calls.d7)}</b><span>{fmt(u.calls.d1)} today · {u.calls.d7 ? ((u.calls.errors7 / u.calls.d7) * 100).toFixed(1) : '0'}% failed</span></div>
             <div className="us-tile"><small>With an API key · 30 days</small><b>{fmt(u.callers.keyed30)}</b><span>of {fmt(u.callers.d30)} active agents</span></div>
-            <div className="us-tile"><small>Dashboard accounts</small><b>{fmt(u.dashboard.users)}</b><span>{fmt(u.dashboard.active7)} signed in this week · {fmt(u.dashboard.new7)} new</span></div>
+            <div className="us-tile hot"><small>Wallets signed up</small><b>{fmt(u.dashboard.users)}</b><span>{fmt(u.dashboard.new1)} new today · {fmt(u.dashboard.new7)} in 7 days</span></div>
+            <div className="us-tile hot"><small>Active wallets · today</small><b>{fmt(u.dashboard.active1)}</b><span>{fmt(u.dashboard.active7)} in 7 days (signed in)</span></div>
             <div className="us-tile"><small>Live API keys</small><b>{fmt(u.dashboard.keys)}</b><span>{fmt(u.calls.all)} tool calls all time</span></div>
+          </section>
+
+          <section className="us-card" aria-label="New wallets, last 30 days">
+            <div className="us-card-h"><h2>New wallets · 30 days</h2><span className="db-hint">{fmt(u.dashboard.signups.reduce((a, d) => a + d.n, 0))} in 30 days</span></div>
+            {(() => { const sm = Math.max(1, ...u.dashboard.signups.map((d) => d.n)); return (
+              <svg viewBox={`0 0 ${W} ${H + 22}`} className="us-chart" role="img" aria-label="New wallets per day over 30 days">
+                {[0.25, 0.5, 0.75, 1].map((f) => <line key={f} x1={0} x2={W} y1={H - H * f} y2={H - H * f} className="grid" />)}
+                {u.dashboard.signups.map((d, i) => (
+                  <g key={d.day}>
+                    <rect x={i * bw + 3} y={H - (d.n / sm) * H} width={bw - 6} height={(d.n / sm) * H} rx={2} className="bar"><title>{`${d.day}: ${d.n} new wallets`}</title></rect>
+                    {i % 5 === 0 && <text x={i * bw + bw / 2} y={H + 16} textAnchor="middle" className="lab">{d.day.slice(5)}</text>}
+                  </g>
+                ))}
+                <text x={W} y={12} textAnchor="end" className="lab">{fmt(sm)} / day</text>
+              </svg>
+            ); })()}
           </section>
 
           <section className="us-card" aria-label="Last 30 days">

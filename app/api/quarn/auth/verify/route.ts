@@ -2,12 +2,15 @@ import { NextResponse } from 'next/server';
 import { SESSION_COOKIE, api, fail, sameOrigin, unreachable } from '@/lib/server/quarn';
 import { COOKIE_NAME, issue } from '@/lib/server/session';
 import { warmTool } from '@/lib/server/toolcache';
+import { clientIp } from '@/lib/server/ratelimit';
 
 /** Verifies the signed Sign-In with Ethereum message and keeps the session in an httpOnly cookie. */
 export async function POST(req: Request) {
   if (!sameOrigin(req)) return fail(403, 'BAD_ORIGIN', 'request did not come from this site');
   let r: Response;
-  try { r = await api('/v1/auth/verify', { method: 'POST', body: JSON.stringify(await req.json()) }, false); } catch { return unreachable(); }
+  // the visitor's IP goes along (the API trusts one proxy hop): it caps how many new accounts one network makes a day
+  const ip = clientIp(req);
+  try { r = await api('/v1/auth/verify', { method: 'POST', body: JSON.stringify(await req.json()), headers: ip ? { 'x-forwarded-for': ip } : {} }, false); } catch { return unreachable(); }
   const body = (await r.json().catch(() => ({}))) as { data?: { token: string; address: string; expiresAt: string; created: boolean }; error?: unknown };
   if (!r.ok || !body.data) return NextResponse.json(body, { status: r.status });
   const res = NextResponse.json({ data: { address: body.data.address, created: body.data.created } });

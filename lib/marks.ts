@@ -105,6 +105,7 @@ async function batchPaced(calls: { method: string; params: unknown[] }[]): Promi
 }
 
 const MAX_TXS = 8000 // past this many transfer transactions, only the creator wallet itself is followed
+const MAX_LOGS = 60_000 // transfer logs read per token at most (memory bound; see devTrades)
 
 /**
  * Dev trades for the dev's whole cluster: the creator wallet, plus every plain wallet that received the token inside a
@@ -118,7 +119,15 @@ async function devTrades(token: string, dev: string, launch: number) {
   const ranges: [number, number][] = []
   for (let a = start; a <= head; a += 400_000) ranges.push([a, Math.min(a + 399_999, head)])
   const logs: Log[] = []
-  for (let i = 0; i < ranges.length; i += 4) logs.push(...(await Promise.all(ranges.slice(i, i + 4).map(([a, b]) => logsRange(token, a, b)))).flat())
+  // oldest first (the launch, where the dev and the bundle buy), and stop once MAX_LOGS are in: a very busy token can
+  // have millions of transfers in the lookback, and holding them all once took the whole site process past its
+  // memory limit. For such a token the markers cover its first MAX_LOGS transfers only.
+  for (let i = 0; i < ranges.length && logs.length < MAX_LOGS; i += 4) {
+    for (const part of await Promise.all(ranges.slice(i, i + 4).map(([a, b]) => logsRange(token, a, b)))) {
+      if (logs.length >= MAX_LOGS) break
+      logs.push(...part.slice(0, MAX_LOGS - logs.length))
+    }
+  }
   const addr = (topic: string) => '0x' + topic.slice(26).toLowerCase()
 
   const txs = [...new Set(logs.map((l) => l.transactionHash))]
