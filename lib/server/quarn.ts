@@ -1,4 +1,5 @@
-import { cookies } from 'next/headers';
+import { cookies, headers as nextHeaders } from 'next/headers';
+import { clientIp } from './ratelimit';
 import { NextResponse } from 'next/server';
 
 /** Server-side helpers for the dashboard. The session token lives only in an httpOnly cookie. */
@@ -27,6 +28,11 @@ export async function api(path: string, init: RequestInit = {}, withSession = tr
   headers.set('x-agent-id', AGENT);
   if (init.body) headers.set('content-type', 'application/json');
   if (withSession) { const t = await sessionToken(); if (t) headers.set('x-quarn-session', t); }
+  // without a session the API buckets by IP: pass the visitor's, or every anonymous visitor shares this server's
+  if (!headers.has('x-quarn-session') && !headers.has('x-forwarded-for')) {
+    const ip = clientIp(new Request('http://local', { headers: await nextHeaders() }));
+    if (ip) headers.set('x-forwarded-for', ip);
+  }
   return fetch(`${API}${path}`, { ...init, headers, cache: 'no-store', signal: AbortSignal.timeout(55_000) });
 }
 

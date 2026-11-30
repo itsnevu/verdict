@@ -32,7 +32,11 @@ quarn.xyz, app.quarn.xyz, docs.quarn.xyz {
 	# internal routes are for the server itself, never the internet
 	@internal path /api/internal/*
 	respond @internal 404
-	reverse_proxy 127.0.0.1:3010
+	# the visitor's IP comes from Caddy only: overwrite whatever the client sent in these headers
+	reverse_proxy 127.0.0.1:3010 {
+		header_up X-Real-IP {remote_host}
+		header_up -CF-Connecting-IP
+	}
 }
 
 www.quarn.xyz {

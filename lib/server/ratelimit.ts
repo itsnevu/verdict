@@ -13,8 +13,8 @@ if (!g.__rlSweep) g.__rlSweep = setInterval(() => { const now = Date.now(); for 
 function keyOf(req: Request, sessionId: string | null) {
   if (sessionId) return `s:${sessionId}`
   if (process.env.TRUST_PROXY === '1') {
-    const real = req.headers.get('x-real-ip') ?? req.headers.get('cf-connecting-ip')
-    if (real) return `ip:${real.trim()}`
+    // X-Real-IP and CF-Connecting-IP are client-controlled unless the proxy overwrites them; trust only the
+    // X-Forwarded-For hop our own proxy appended
     const xff = req.headers.get('x-forwarded-for')
     if (xff) {
       const hops = xff.split(',').map((s) => s.trim()).filter(Boolean)
