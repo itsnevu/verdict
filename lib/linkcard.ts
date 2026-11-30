@@ -1,3 +1,4 @@
+import net from 'node:net'
 /**
  * Preview cards for the links on launch rows: an X profile, a single post on X, or a GitHub repo / user.
  * X: the official API when X_BEARER_TOKEN is set (profiles only), otherwise FxTwitter's public API (api.fxtwitter.com,
@@ -137,15 +138,49 @@ async function site(domain: string, url: string): Promise<Site> {
     const fn = reg?.vcardArray?.[1]?.find((x) => x[0] === 'fn')?.[3]
     return { kind: 'site', url, domain: d, registered, ageDays: registered ? Math.floor((Date.now() - Date.parse(registered)) / 86_400_000) : null, registrar: typeof fn === 'string' ? fn.replace(/,? Inc\.?$/, '') : null, expires: iso(ev('expiration')) }
   }
-  // some registries (.io) publish no RDAP date: the card says the age is unknown rather than guessing
+  // no RDAP service for some TLDs (.co, .io, ...): ask the registry's WHOIS server instead
+  for (const d of tries) {
+    const w = await whoisSite(d).catch(() => null)
+    if (w?.registered) return { kind: 'site', url, domain: d, registered: w.registered, ageDays: Math.floor((Date.now() - Date.parse(w.registered)) / 86_400_000), registrar: w.registrar, expires: w.expires }
+  }
+  // nothing published a date: the card says the age is unknown rather than guessing
   return { kind: 'site', url, domain, registered: null, ageDays: null, registrar: null, expires: null }
+}
+
+/** One WHOIS query (TCP 43), answer capped at 64 KB and 6 s. */
+function whois(host: string, query: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    let buf = ''
+    const c = net.connect(43, host, () => c.write(`${query}\r\n`))
+    c.setTimeout(6000, () => { c.destroy(); reject(new Error('whois timeout')) })
+    c.on('data', (d) => { buf += d; if (buf.length > 65_536) c.destroy() })
+    c.on('close', () => resolve(buf))
+    c.on('error', reject)
+  })
+}
+
+const gw = globalThis as unknown as { __whoisSrv?: Map<string, string | null> }
+const whoisSrv = (gw.__whoisSrv ??= new Map())
+
+/** Registration date, registrar and expiry from the TLD's WHOIS server (found through whois.iana.org, cached). */
+async function whoisSite(domain: string): Promise<{ registered: string | null; registrar: string | null; expires: string | null } | null> {
+  if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(domain)) return null
+  const tld = domain.split('.').pop()!.toLowerCase()
+  if (!whoisSrv.has(tld)) whoisSrv.set(tld, (await whois('whois.iana.org', tld)).match(/^(?:whois|refer):\s*(\S+)/m)?.[1] ?? null)
+  const srv = whoisSrv.get(tld)
+  if (!srv) return null
+  const txt = await whois(srv, domain.toLowerCase())
+  const field = (re: RegExp) => txt.match(re)?.[1]?.trim() ?? null
+  const registered = iso(field(/^\s*(?:Creation Date|Created On|Created|Registered on|Registration Time|Domain Registration Date):\s*(.+)$/im))
+  const registrar = field(/^\s*(?:Registrar|Sponsoring Registrar):\s*(.+)$/im)
+  return { registered, registrar: registrar ? registrar.replace(/,? Inc\.?$/, '') : null, expires: iso(field(/^\s*(?:Registry Expiry Date|Expiry Date|Expiration Date|Registrar Registration Expiration Date):\s*(.+)$/im)) }
 }
 
 /** Domain age card, cached 24 h per domain. */
 export async function siteCard(domain: string, url: string): Promise<Site> {
   const key = `site:${domain}`
   const hit = cache.get(key)
-  if (hit && hit.v && Date.now() - hit.at < 24 * 3_600_000) return hit.v as Site
+  if (hit && hit.v && Date.now() - hit.at < ((hit.v as Site).registered ? 24 * 3_600_000 : 10 * 60_000)) return hit.v as Site
   const v = await site(domain, url)
   cache.set(key, { at: Date.now(), v })
   return v
