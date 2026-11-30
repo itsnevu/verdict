@@ -63,7 +63,7 @@ export async function issueNonce(store: Store, now = Date.now()) {
  * SIGNIN_WALLETS: comma-separated wallets that may use the dashboard at all. While it is non-empty, every other wallet
  * is refused at sign-in and its existing sessions stop working. Set it to an empty value to let everyone in again.
  */
-const DEFAULT_SIGNIN_WALLETS = '0xed2eb19876aa2d5c1ec2fb6147fa83142f7958a2';
+const DEFAULT_SIGNIN_WALLETS = ''; // open: every wallet may sign in
 export function walletAllowed(address: string, list = process.env.SIGNIN_WALLETS ?? DEFAULT_SIGNIN_WALLETS) {
   const only = list.toLowerCase().split(',').map((x) => x.trim()).filter(Boolean);
   return only.length === 0 || only.includes(address.toLowerCase());

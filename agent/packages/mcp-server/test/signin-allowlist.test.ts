@@ -11,12 +11,9 @@ describe('sign-in allowlist (SIGNIN_WALLETS)', () => {
   it('an empty list lets everyone in', () => {
     expect(walletAllowed('0x2222222222222222222222222222222222222222', '')).toBe(true);
   });
-  it('defaults to the owner wallet when the variable is not set at all', () => {
+  it('lets every wallet in when the variable is not set', () => {
     const was = process.env.SIGNIN_WALLETS;
     delete process.env.SIGNIN_WALLETS;
-    try {
-      expect(walletAllowed(owner)).toBe(true);
-      expect(walletAllowed('0x2222222222222222222222222222222222222222')).toBe(false);
-    } finally { process.env.SIGNIN_WALLETS = was; }
+    try { expect(walletAllowed('0x2222222222222222222222222222222222222222')).toBe(true); } finally { process.env.SIGNIN_WALLETS = was; }
   });
 });
