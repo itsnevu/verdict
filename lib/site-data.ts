@@ -345,8 +345,8 @@ export const access = {
       cta: { label: 'Connect your agent', href: '/#connect' },
     },
     {
-      name: 'In your contract · soon', price: 'isHealthy()', unit: 'not deployed yet', featured: false,
-      bullets: ['Planned: read ratings from QuarnOracle', 'Gate on score and maximum age', 'Written to hold no funds and not be upgradeable', 'Inputs committed with keccak256', 'Address announced only on official channels'],
+      name: 'In your contract', price: 'isHealthy()', unit: 'one view call', featured: false,
+      bullets: ['Read ratings from QuarnOracle', 'Gate on score and maximum age', 'Holds no funds, cannot be upgraded: check the contract', 'Inputs committed with keccak256', 'Address announced only on official channels'],
       cta: { label: 'Read the oracle docs', href: docLink('oracle') },
     },
   ],
@@ -384,9 +384,11 @@ export const connect = {
 
 /* ───────── Oracle ───────── */
 export const oracle = {
-  badge: 'Verify',
+  badge: `Verify · onchain on ${brand.chain}`,
+  address: '0xf3115b5170cd672efe62a84428196dbe8354c525',
+  explorer: 'https://elysium.kinetiq.xyz/explorer/address/0xf3115b5170cd672efe62a84428196dbe8354c525',
   title: 'Re-run any rating yourself.',
-  sub: `Every rating is stored with the exact inputs it used, each with the time it was fetched and the source that gave it. Fetch them, hash them, re-run the engine and compare. Onchain recording through QuarnOracle on ${brand.chain} comes next; it is not deployed yet.`,
+  sub: `Every rating is stored with the exact inputs it used, each with the time it was fetched and the source that gave it. Fetch them, hash them, re-run the engine and compare. Attested ratings are also written to QuarnOracle on ${brand.chain}, with the keccak256 of those inputs, so a contract can check them with isHealthy().`,
   solidity: `interface IQuarnOracle {
   function isHealthy(address token, uint8 minScore, uint64 maxAge)
     external view returns (bool);
@@ -410,8 +412,8 @@ require(
     { n: 'Re-run', d: 'The fixed engine scores those inputs again; a failed source is dropped and reweighted, never read as 0.' },
   ],
   /** what the contract will do once deployed: written and tested, not live */
-  plannedNote: 'Planned contract, not deployed: the figures below describe QuarnOracle as written and tested.',
-  notice: `QuarnOracle is written and tested; it is not deployed yet, so none of its properties can be checked onchain today. The address will be announced only on ${brand.officialChannels}. Any address you see elsewhere is not ours.`,
+  plannedNote: 'QuarnOracle is live on Elysium mainnet. Check every figure below against the contract yourself.',
+  notice: `QuarnOracle: 0xf3115b5170cd672efe62a84428196dbe8354c525 on ${brand.chain} (chain 99901). This is the only official address, also announced on ${brand.officialChannels}. Any other address is not ours.`,
 };
 
 /* ───────── Builders (collab CTA) ───────── */

@@ -22,10 +22,11 @@ export default function Oracle() {
           <div className="notice">
             <span className="label" style={{ color: '#FFB572' }}>Contract address</span>
             <p>{o.notice}</p>
+            <p><a href={o.explorer} target="_blank" rel="noreferrer" style={{ fontFamily: 'var(--mono)', wordBreak: 'break-all' }}>{o.address} ↗</a></p>
           </div>
         </div>
         <div>
-          <span className="label">One line in your contract, once QuarnOracle is deployed</span>
+          <span className="label">One line in your contract</span>
           <div className="code"><pre>{o.solidity}</pre><CopyButton text={o.solidity} what="Solidity snippet" /></div>
           <div className="card lg" style={{ padding: 18, display: 'grid', gap: 12 }}>
             <h3 style={{ font: '500 14px/1.3 var(--sans)', color: 'var(--text-primary)' }}>Check any rating yourself</h3>
