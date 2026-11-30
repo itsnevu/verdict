@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { rpcContext } from '../rpc/client.js';
 import {
-  SIGNALS, TOOLS, QuarnError, inputsHash, toOracleRating, checkActions, errors, meta, normAddress, scanNextActions, trustScore,
+  SIGNALS, TOOLS, QuarnError, inputsHash, toOracleRating, checkActions, errors, meta, normAddress, scanNextActions, tokenName, trustScore,
   type Envelope, type ErrorEnvelope, type Label, type NextAction, type ToolName,
 } from '@quarn/core';
 import { sha, type QuarnService } from '../service.js';
@@ -84,7 +84,7 @@ export const TOOL_DEFS = [
       const top = data[0];
       return {
         data,
-        brief: data.length ? `${data.length} token(s) listed${a.label ? ` with label ${a.label}` : ''}; top is ${(top!.symbol ?? top!.address).toUpperCase()} at score ${top!.score} (${top!.label}).` : 'No tokens match this filter yet.',
+        brief: data.length ? `${data.length} token(s) listed${a.label ? ` with label ${a.label}` : ''}; top is ${tokenName(top!.symbol, top!.address)} at score ${top!.score} (${top!.label}).` : 'No tokens match this filter yet.',
         nextActions: checkActions(top ? [{ tool: 'quarn_scan_token', reason: 'refresh the top candidate before acting', args: { address: top.address } }] : []),
         _meta: { confidence: null },
       };
@@ -143,7 +143,7 @@ export const TOOL_DEFS = [
       const sources = res.flatMap((r) => r.sources);
       return {
         data,
-        brief: `${data.length} tokens compared. Best ${(best.symbol ?? best.address).toUpperCase()} at score ${best.score} (${best.label}); worst ${(data[data.length - 1]!.symbol ?? '').toUpperCase() || data[data.length - 1]!.address} at score ${data[data.length - 1]!.score}.`,
+        brief: `${data.length} tokens compared. Best ${tokenName(best.symbol, best.address)} at score ${best.score} (${best.label}); worst ${tokenName(data[data.length - 1]!.symbol, data[data.length - 1]!.address)} at score ${data[data.length - 1]!.score}.`,
         nextActions: checkActions([{ tool: 'quarn_explain_score', reason: 'check why the winner scores higher', args: { address: best.address } }]),
         _meta: { sources, confidence: Math.min(...res.map((r) => r.rating.confidence)), degraded: sources.some((s) => !s.complete) },
       };
@@ -182,7 +182,7 @@ export const TOOL_DEFS = [
       const stagger = parseInt(sha(address).slice(0, 6), 16) % 60_000;
       const w = { id: sha(`${owner}:${address}`), ownerKey: owner, address, webhookUrl: a.webhookUrl ?? null, watchedUntil: new Date(now + a.ttlHours * 3_600_000).toISOString(), nextPollAt: new Date(now + 60_000 + stagger).toISOString(), agentId: c.agentId, idempotencyKey: a.idempotencyKey, argsHash, stopLossBelow: a.stopLossBelow ?? null };
       await svc.store.upsertWatch(w);
-      return { data: { ...w, replayed: false, baseline: { score: r.rating.score, label: r.rating.label } }, brief: `Watching ${(r.rating.symbol ?? address).toUpperCase()} (starting score ${r.rating.score}, ${r.rating.label}) for ${a.ttlHours}h.`, nextActions: checkActions([{ tool: 'quarn_token_history', reason: 'read the recorded timeline later', args: { address, hours: a.ttlHours } }]), ...scanEnvelope(r) };
+      return { data: { ...w, replayed: false, baseline: { score: r.rating.score, label: r.rating.label } }, brief: `Watching ${tokenName(r.rating.symbol, address)} (starting score ${r.rating.score}, ${r.rating.label}) for ${a.ttlHours}h.`, nextActions: checkActions([{ tool: 'quarn_token_history', reason: 'read the recorded timeline later', args: { address, hours: a.ttlHours } }]), ...scanEnvelope(r) };
     },
   }),
   def({
@@ -290,7 +290,7 @@ export const ATTEST_DEF = def({
     await svc.cache.set(idemKey, out, 86_400);
     return {
       data: { ...out, replayed: false },
-      brief: out.alreadyOnchain ? `A rating for ${(r.rating.symbol ?? address).toUpperCase()} with the same inputs is already onchain; no new transaction.` : `Rating for ${(r.rating.symbol ?? address).toUpperCase()}, score ${r.rating.score} (${r.rating.label}), recorded on Elysium, tx ${String(out.txHash).slice(0, 10)}….`,
+      brief: out.alreadyOnchain ? `A rating for ${tokenName(r.rating.symbol, address)} with the same inputs is already onchain; no new transaction.` : `Rating for ${tokenName(r.rating.symbol, address)}, score ${r.rating.score} (${r.rating.label}), recorded on Elysium, tx ${String(out.txHash).slice(0, 10)}….`,
       nextActions: checkActions([{ tool: 'quarn_scan_token', reason: 'read it back with the onchain field', args: { address } }]),
       ...scanEnvelope(r),
     };

@@ -5,12 +5,16 @@ import { rawSignals } from './engine.js';
 const pct = (v: number) => `${round(v * 100)}%`;
 const x = (v: number) => `${v > 0 && v < 0.1 ? round(v, 3) : round(v, 1)}×`;
 
+/** How a token is named in briefs: its symbol in capitals, else a short lowercase address (0xba87…5e81, never 0XBA87…). */
+export const tokenName = (symbol: string | null | undefined, address: string) =>
+  symbol ? symbol.toUpperCase() : `${address.slice(0, 6).toLowerCase()}…${address.slice(-4).toLowerCase()}`;
+
 /**
  * Deterministic one-paragraph summary assembled from templates.
  * Rules: numbers and direction, <= 60 words, no emoji, never the word "maybe".
  */
 export function buildBrief(v: Rating, i: TokenInputs): string {
-  const name = (v.symbol ?? `${v.address.slice(0, 6)}…${v.address.slice(-4)}`).toUpperCase();
+  const name = tokenName(v.symbol, v.address);
   const r = rawSignals(i);
   const m = i.market;
 
