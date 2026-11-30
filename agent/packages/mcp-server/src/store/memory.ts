@@ -31,7 +31,8 @@ export class MemoryStore implements Store {
       .slice(0, q.limit);
   }
   async ratingRecord(address: string, atIso?: string) {
-    const snaps = this.snapshots.filter((s) => s.address === address && (!atIso || s.ts === atIso)).sort((a, b) => b.ts.localeCompare(a.ts));
+    const sec = (x: string) => Math.floor(Date.parse(x) / 1000);
+    const snaps = this.snapshots.filter((s) => s.address === address && (!atIso || sec(s.ts) === sec(atIso))).sort((a, b) => b.ts.localeCompare(a.ts));
     const snap = snaps[0];
     const score = snap && this.scores.find((s) => s.address === address && s.ts === snap.ts);
     return snap && score ? { score, inputs: snap.inputs as import('@quarn/core').TokenInputs } : null;

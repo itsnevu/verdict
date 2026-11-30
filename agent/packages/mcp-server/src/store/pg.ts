@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, ilike, lte, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, ilike, lt, lte, or, sql } from 'drizzle-orm';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import pg from 'pg';
@@ -54,7 +54,10 @@ export class PgStore implements Store {
     return rows.map((r) => this.row(r));
   }
   async ratingRecord(address: string, atIso?: string) {
-    const snapQ = this.db.select().from(t.snapshots).where(atIso ? and(eq(t.snapshots.addr, address), eq(t.snapshots.ts, atIso)) : eq(t.snapshots.addr, address)).orderBy(desc(t.snapshots.ts)).limit(1);
+    // `at` matches within its second: the oracle stores evaluatedAt in whole seconds, the store in milliseconds
+    const end = atIso ? new Date(Date.parse(atIso) - (Date.parse(atIso) % 1000) + 1000).toISOString() : null;
+    const start = atIso ? new Date(Date.parse(atIso) - (Date.parse(atIso) % 1000)).toISOString() : null;
+    const snapQ = this.db.select().from(t.snapshots).where(atIso ? and(eq(t.snapshots.addr, address), gte(t.snapshots.ts, start!), lt(t.snapshots.ts, end!)) : eq(t.snapshots.addr, address)).orderBy(desc(t.snapshots.ts)).limit(1);
     const [snap] = await snapQ;
     if (!snap) return null;
     const [sc] = await this.db.select().from(t.scores).where(and(eq(t.scores.addr, address), eq(t.scores.ts, snap.ts))).limit(1);
