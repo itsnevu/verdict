@@ -62,8 +62,8 @@ export class OracleClient {
 
   async blockNumber() { return this.pub.getBlockNumber(); }
 
-  async read(token: Hex): Promise<OnchainRating> {
-    const v = await this.pub.readContract({ address: this.address, abi: QUARN_ORACLE_ABI, functionName: 'ratingOf', args: [token] });
+  async read(token: Hex, blockNumber?: bigint): Promise<OnchainRating> {
+    const v = await this.pub.readContract({ address: this.address, abi: QUARN_ORACLE_ABI, functionName: 'ratingOf', args: [token], ...(blockNumber !== undefined ? { blockNumber } : {}) });
     if (v.evaluatedAt === 0n) return { attested: false };
     return {
       attested: true,
@@ -96,6 +96,23 @@ export class OracleClient {
     const receipt = await this.pub.waitForTransactionReceipt({ hash: txHash, timeout: 60_000 });
     if (receipt.status !== 'success') throw new Error(`attest reverted in tx ${txHash}`);
     return { txHash, blockNumber: receipt.blockNumber };
+  }
+
+  /**
+   * Read a rating back after a write, pinned to the write's block. A load-balanced RPC can answer from a node that has
+   * not seen that block yet (a stale `attested: false`), so retry until a node returns the rating with this inputsHash.
+   */
+  async readConfirmed(token: Hex, inputsHash: Hex, atBlock: bigint, o: { timeoutMs?: number; stepMs?: number } = {}): Promise<{ confirmed: boolean; onchain: OnchainRating | null }> {
+    const until = Date.now() + (o.timeoutMs ?? 30_000);
+    let last: OnchainRating | null = null;
+    for (;;) {
+      try {
+        last = await this.read(token, atBlock);
+        if (last.attested && last.inputsHash?.toLowerCase() === inputsHash.toLowerCase()) return { confirmed: true, onchain: last };
+      } catch { /* this node has not reached atBlock yet */ }
+      if (Date.now() >= until) return { confirmed: false, onchain: last };
+      await new Promise((ok) => setTimeout(ok, o.stepMs ?? 1500));
+    }
   }
 
   txUrl(h: Hex) { return `${this.explorerUrl.replace(/\/$/, '')}/tx/${h}`; }

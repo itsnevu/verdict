@@ -54,10 +54,21 @@ class FakeOracle implements Oracle {
   writable = true;
   sent: { token: string; v: OracleRating }[] = [];
   private store = new Map<string, OracleRating>();
+  /** how many reads after a write still look like a lagging RPC node (attested: false) */
+  lag = 0;
+  private stale = 0;
   async blockNumber() { return 115_000_000n; }
   async status() { return { paused: false, canAttest: true }; }
+  async readConfirmed(token: `0x${string}`, inputsHash: `0x${string}`, _atBlock: bigint) {
+    for (let i = 0; i < 10; i++) {
+      const r = await this.read(token);
+      if (r.attested && r.inputsHash === inputsHash) return { confirmed: true, onchain: r };
+    }
+    return { confirmed: false, onchain: await this.read(token) };
+  }
   txUrl(h: string) { return `https://elysium.kinetiq.xyz/explorer/tx/${h}`; }
   async read(token: `0x${string}`): Promise<OnchainRating> {
+    if (this.stale > 0) { this.stale--; return { attested: false }; }
     const v = this.store.get(token);
     if (!v) return { attested: false };
     return { attested: true, score: v.score, inputsHash: v.inputsHash, evaluatedAt: new Date(Number(v.evaluatedAt) * 1000).toISOString() };
@@ -67,6 +78,7 @@ class FakeOracle implements Oracle {
     if (prev && v.evaluatedAt <= prev.evaluatedAt) throw new Error('NotNewer');
     this.store.set(token, v);
     this.sent.push({ token, v });
+    this.stale = this.lag;
     return { txHash: `0x${String(this.sent.length).padStart(64, '0')}` as `0x${string}`, blockNumber: 115_000_001n };
   }
 }
@@ -141,5 +153,20 @@ describe('quarn_attest_token', () => {
     expect(r.json().data.txHash).toMatch(/^0x/);
     const h = (await app.inject({ url: '/v1/health' })).json().data;
     expect(h.oracle).toMatchObject({ chainId: 99901, writable: true, paused: false, canAttest: true });
+  });
+});
+
+describe('quarn_attest_token reads back only once the write is visible', () => {
+  it('a lagging RPC (first reads attested: false) still returns the confirmed rating', async () => {
+    const o = new FakeOracle(); o.lag = 3;
+    const { svc } = withOracle(o);
+    const key = await withKey(svc, ['attest']);
+    const out = await runTool(svc, 'quarn_attest_token', { address: T.zolva, idempotencyKey: 'lag-test-0001' }, { agentId: 'a', apiKey: key });
+    expect(out.ok).toBe(true);
+    const d = (out.envelope as { data: any; brief: string }).data;
+    expect(d.confirmed).toBe(true);
+    expect(d.onchain.attested).toBe(true);
+    expect(d.onchain.inputsHash).toBe(d.inputsHash);
+    expect((out.envelope as { brief: string }).brief).toMatch(/read back onchain with the same inputsHash/);
   });
 });

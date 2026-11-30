@@ -315,12 +315,14 @@ export const ATTEST_DEF = def({
       out = { address, oracle: o.address, chainId: o.chainId, txHash: null, alreadyOnchain: true, inputsHash: payload.inputsHash, onchain: current };
     } else {
       const tx = await o.attest(address as `0x${string}`, payload);
-      out = { address, oracle: o.address, chainId: o.chainId, txHash: tx.txHash, txUrl: o.txUrl(tx.txHash), blockNumber: tx.blockNumber.toString(), alreadyOnchain: false, inputsHash: payload.inputsHash, onchain: await o.read(address as `0x${string}`) };
+      // read back at the tx's block, waiting for the RPC to catch up, so the answer never shows a stale attested: false
+      const back = await o.readConfirmed(address as `0x${string}`, payload.inputsHash, tx.blockNumber);
+      out = { address, oracle: o.address, chainId: o.chainId, txHash: tx.txHash, txUrl: o.txUrl(tx.txHash), blockNumber: tx.blockNumber.toString(), alreadyOnchain: false, inputsHash: payload.inputsHash, confirmed: back.confirmed, onchain: back.onchain };
     }
     await svc.cache.set(idemKey, out, 86_400);
     return {
       data: { ...out, replayed: false },
-      brief: out.alreadyOnchain ? `A rating for ${tokenName(r.rating.symbol, address)} with the same inputs is already onchain; no new transaction.` : `Rating for ${tokenName(r.rating.symbol, address)}, score ${r.rating.score} (${r.rating.label}), recorded on Elysium, tx ${String(out.txHash).slice(0, 10)}….`,
+      brief: out.alreadyOnchain ? `A rating for ${tokenName(r.rating.symbol, address)} with the same inputs is already onchain; no new transaction.` : `Rating for ${tokenName(r.rating.symbol, address)}, score ${r.rating.score} (${r.rating.label}), recorded on Elysium, tx ${String(out.txHash).slice(0, 10)}…${out.confirmed ? ', read back onchain with the same inputsHash.' : '; mined, but the RPC has not shown it yet: read it again in a minute.'}`,
       nextActions: checkActions([{ tool: 'quarn_scan_token', reason: 'read it back with the onchain field', args: { address } }]),
       ...scanEnvelope(r),
     };
