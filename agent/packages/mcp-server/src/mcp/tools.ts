@@ -411,7 +411,12 @@ export async function runTool(svc: QuarnService, name: string, raw: unknown, ctx
     authed = !!ctx.apiKey && (await svc.store.scopesFor(keyHash(ctx.apiKey))).length > 0;
     if (t.scope) {
       const scopes = ctx.apiKey ? await svc.store.scopesFor(keyHash(ctx.apiKey)) : [];
-      if (!scopes.includes(t.scope)) throw errors.scope(t.scope);
+      if (!scopes.includes(t.scope)) {
+        // probing write tools without the scope: 10 denials an hour and that caller is shut out of them until it resets
+        const denied = await svc.cache.hit(`denied:${quotaKeyOf(ctx)}`, 3600);
+        if (denied.count > 10) throw errors.rateLimited(denied.resetIn);
+        throw errors.scope(t.scope);
+      }
     }
     cost = t.cost(args);
     address = typeof (args as { address?: unknown }).address === 'string' ? String((args as { address: string }).address).toLowerCase() : null;

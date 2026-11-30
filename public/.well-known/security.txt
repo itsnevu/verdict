@@ -1,0 +1,8 @@
+Contact: https://quarn.xyz/support
+Expires: 2027-12-01T00:00:00.000Z
+Preferred-Languages: en, id
+Canonical: https://quarn.xyz/.well-known/security.txt
+
+# Found a vulnerability? Report it through /support (type: bug, subject starting with "SECURITY") before you share it anywhere.
+# Please test only against your own wallet and API keys, never touch other users' data or funds,
+# and do not run load or denial-of-service tests.

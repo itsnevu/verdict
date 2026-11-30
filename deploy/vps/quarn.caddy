@@ -29,6 +29,12 @@
 quarn.xyz, app.quarn.xyz, docs.quarn.xyz {
 	encode zstd gzip
 	import quarn_headers
+	log {
+		output file /var/log/caddy/quarn-access.log {
+			roll_size 50MiB
+			roll_keep 10
+		}
+	}
 	# internal routes are for the server itself, never the internet
 	@internal path /api/internal/*
 	respond @internal 404
