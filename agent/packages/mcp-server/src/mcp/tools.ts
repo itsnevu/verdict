@@ -1,8 +1,8 @@
 import { z } from 'zod';
 import { rpcContext } from '../rpc/client.js';
 import {
-  SIGNALS, TOOLS, QuarnError, inputsHash, toOracleRating, checkActions, errors, meta, normAddress, scanNextActions, tokenName, trustScore, inputManifest, evaluate, ENGINE_VERSION,
-  type Envelope, type ErrorEnvelope, type Label, type NextAction, type ToolName,
+  SIGNALS, TOOLS, QuarnError, inputsHash, toOracleRating, checkActions, errors, meta, normAddress, scanNextActions, tokenName, trustScore, inputManifest, evaluate, ENGINE_VERSION, MIN_LABEL_CONFIDENCE,
+  type Envelope, type ErrorEnvelope, type NextAction, type ToolName,
 } from '@quarn/core';
 import { sha, type QuarnService } from '../service.js';
 import type { Endpoint } from '../store/types.js';
@@ -79,8 +79,14 @@ export const TOOL_DEFS = [
     input: z.object({ label: z.enum(LABELS).optional(), minScore: z.number().min(0).max(100).optional(), limit: z.number().int().min(1).max(50).default(10) }),
     cost: () => TOOLS.quarn_list_runners.cost,
     async run(a, _c, svc) {
-      const rows = await svc.store.latestScores({ label: a.label as Label | undefined, minScore: a.minScore, limit: a.limit });
-      const data = rows.map((r) => ({ address: r.address, symbol: r.symbol, score: r.score, label: r.label, confidence: r.confidence, flags: r.flags, scannedAt: r.ts }));
+      // the current label rule applies to every listed rating, old ones included: a thin rating is UNRATED, never a top HEALTHY
+      const shown = (r: { label: string | null; confidence: number }) => (r.label && r.label !== 'DEAD' && r.confidence < MIN_LABEL_CONFIDENCE ? 'UNRATED' : r.label);
+      const rows = (await svc.store.latestScores({ minScore: a.minScore, limit: 500 }))
+        .map((r) => ({ address: r.address, symbol: r.symbol, score: r.score, label: shown(r), storedLabel: r.label, confidence: r.confidence, flags: r.flags, engineVersion: r.engineVersion, scannedAt: r.ts }))
+        .filter((r) => !a.label || r.label === a.label)
+        .sort((x, y) => Number(x.label === 'UNRATED') - Number(y.label === 'UNRATED') || (y.score ?? -1) - (x.score ?? -1))
+        .slice(0, a.limit);
+      const data = rows;
       const top = data[0];
       return {
         data,

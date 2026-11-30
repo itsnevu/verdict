@@ -37,3 +37,20 @@ describe('quarn_verify_rating: anyone can re-run a stored rating from its record
     expect(v.ok).toBe(false);
   });
 });
+
+describe('quarn_list_runners applies the current label rule to old ratings', () => {
+  it('a stored low-confidence HEALTHY is listed as UNRATED and after the real ones', async () => {
+    const { svc } = makeSvc();
+    await runTool(svc, 'quarn_scan_token', { address: T.zolva }, ctx);
+    const store = svc.store as unknown as { scores: { address: string; score: number | null; label: string | null; confidence: number; ts: string; engineVersion: string }[] };
+    store.scores.push({ ...store.scores[0]!, address: '0x00000000000000000000000000000000000000aa', score: 100, label: 'HEALTHY', confidence: 0.3, engineVersion: '1.0.0', ts: '2026-11-30T00:00:00.000Z' } as never);
+    const out = await runTool(svc, 'quarn_list_runners', { limit: 10 }, ctx);
+    const rows = data(out) as { address: string; label: string; storedLabel: string }[];
+    const thin = rows.find((r) => r.address === '0x00000000000000000000000000000000000000aa')!;
+    expect(thin.label).toBe('UNRATED');
+    expect(thin.storedLabel).toBe('HEALTHY');
+    expect(rows[rows.length - 1]!.address).toBe(thin.address);
+    const healthyOnly = data(await runTool(svc, 'quarn_list_runners', { label: 'HEALTHY', limit: 10 }, ctx)) as { address: string }[];
+    expect(healthyOnly.some((r) => r.address === thin.address)).toBe(false);
+  });
+});
