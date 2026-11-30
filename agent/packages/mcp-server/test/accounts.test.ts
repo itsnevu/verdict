@@ -44,6 +44,19 @@ describe('dashboard accounts', () => {
     expect(reused.json().error.code).toBe('INVITE_INVALID');
   });
 
+  it('opens sign-up to every wallet once publicOpenAt has passed, and not before', async () => {
+    const { svc } = makeSvc();
+    const past = buildApp(svc, { accounts: { ...accounts, publicOpenAt: new Date(Date.now() - 60_000).toISOString() } });
+    const a = await signed(past);
+    const r = await verify(past, { message: a.message, signature: a.signature });
+    expect(r.statusCode).toBe(200);
+    expect(r.json().data.created).toBe(true);
+
+    const future = buildApp(makeSvc().svc, { accounts: { ...accounts, publicOpenAt: new Date(Date.now() + 3_600_000).toISOString() } });
+    const b = await signed(future);
+    expect((await verify(future, { message: b.message, signature: b.signature })).json().error.code).toBe('INVITE_REQUIRED');
+  });
+
   it('lets an existing account back in without an invite, and never twice with one nonce', async () => {
     const { app, code } = await setup();
     const key = generatePrivateKey();

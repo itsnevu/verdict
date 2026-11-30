@@ -14,7 +14,13 @@ import type { Store, UserKey } from './store/types.js';
 export const USER_KEY_SCOPES = ['read', 'watch', 'registry'] as const;
 export const NONCE_TTL_MS = 10 * 60_000;
 
-export interface AccountsConfig { domain: string; sessionTtlHours: number; maxKeysPerUser: number }
+/** publicOpenAt: ISO time from which a new wallet signs up without an invite (unset or unparsable = invite-only). */
+export interface AccountsConfig { domain: string; sessionTtlHours: number; maxKeysPerUser: number; publicOpenAt?: string }
+
+export const isPublicOpen = (cfg: AccountsConfig, now = Date.now()) => {
+  const t = cfg.publicOpenAt ? Date.parse(cfg.publicOpenAt) : NaN;
+  return Number.isFinite(t) && now >= t;
+};
 export type Fail = { ok: false; status: number; code: string; message: string };
 
 const sha = (kind: string, v: string) => createHash('sha256').update(`quarn-${kind}:${v}`).digest('hex');
@@ -57,11 +63,13 @@ export async function signIn(store: Store, cfg: AccountsConfig, input: { message
   const existing = await store.getUser(address);
   const invite = typeof input.invite === 'string' ? input.invite.trim() : '';
   // ask for an invite before spending the nonce, so the same signed message can be retried with a code
-  if (!existing && !invite) return fail(403, 'INVITE_REQUIRED', 'Quarn is invite-only for now. Enter your invite code.');
+  // from publicOpenAt on, sign-up is open: a new wallet needs no invite (and any code it sends is ignored)
+  const open = isPublicOpen(cfg, now);
+  if (!existing && !invite && !open) return fail(403, 'INVITE_REQUIRED', 'Quarn is invite-only for now. Enter your invite code.');
 
   if (!(await store.takeNonce(m.nonce, nowIso))) return fail(401, 'NONCE_INVALID', 'this sign-in request was already used or expired; sign again');
   if (!existing) {
-    if (!(await store.redeemInvite(inviteHash(invite), nowIso))) return fail(403, 'INVITE_INVALID', 'that invite code is not valid, used up or expired');
+    if (!open && !(await store.redeemInvite(inviteHash(invite), nowIso))) return fail(403, 'INVITE_INVALID', 'that invite code is not valid, used up or expired');
     await store.createUser({ address, createdAt: nowIso, lastLoginAt: nowIso });
   } else {
     await store.touchUser(address, nowIso);

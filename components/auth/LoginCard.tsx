@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { BookOpen, Fingerprint, KeyRound, Loader2, Lock, Mail, ScanLine, ScrollText, Wallet } from 'lucide-react';
 import { Mark } from '../Logo';
@@ -37,6 +37,20 @@ const ERR: Record<string, string> = {
   API_UNAVAILABLE: 'The Quarn API is not reachable right now. Try again in a minute.',
 };
 
+// public launch, same moment as PUBLIC_OPEN_AT on the API (19:00 WIB): from then on no invite talk on this page.
+// The API decides who may sign up; this only changes the copy.
+const PUBLIC_OPEN_AT = Date.parse('2026-11-30T12:00:00Z');
+
+const isMobile = () => /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+
+/** Wallet apps' documented links that open a page inside their built-in browser (where window.ethereum exists). */
+const WALLET_APPS: { name: string; link: (url: string) => string }[] = [
+  { name: 'MetaMask', link: (u) => `https://metamask.app.link/dapp/${u.replace(/^https?:\/\//, '')}` },
+  { name: 'OKX Wallet', link: (u) => `okx://wallet/dapp/url?dappUrl=${encodeURIComponent(u)}` },
+  { name: 'Trust Wallet', link: (u) => `https://link.trustwallet.com/open_url?coin_id=60&url=${encodeURIComponent(u)}` },
+  { name: 'Coinbase Wallet', link: (u) => `https://go.cb-w.com/dapp?cb_url=${encodeURIComponent(u)}` },
+];
+
 /**
  * Wallet sign-in (Sign-In with Ethereum). The dashboard is invite-only: a new wallet needs a code,
  * a wallet that already has an account signs in without one.
@@ -47,6 +61,15 @@ export default function LoginCard() {
   const [signed, setSigned] = useState<Signed | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [soon, setSoon] = useState<string | null>(null);
+  const [openIn, setOpenIn] = useState(false);
+  // read the clock after mount (the server-rendered HTML is the invite-only copy), and flip at the launch moment
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const left = PUBLIC_OPEN_AT - Date.now();
+    if (left <= 0) { setOpen(true); return; }
+    const id = setTimeout(() => setOpen(true), Math.min(left, 2 ** 31 - 1));
+    return () => clearTimeout(id);
+  }, []);
 
   async function submit(s: Signed, code?: string) {
     const r = await fetch('/api/quarn/auth/verify', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...s, ...(code ? { invite: code } : {}) }) });
@@ -62,7 +85,11 @@ export default function LoginCard() {
 
   async function signIn(code?: string) {
     setError(null); setSoon(null);
-    if (!ethereum()) { setError('No wallet found in this browser. Install a wallet extension such as Rabby or MetaMask, then reload.'); return; }
+    if (!ethereum()) {
+      // a phone browser (Safari, Chrome, the X or Telegram in-app browser) has no wallet: offer to reopen this page in a wallet app's browser
+      if (isMobile()) { setOpenIn(true); return; }
+      setError('No wallet found in this browser. Install a wallet extension such as Rabby or MetaMask, then reload.'); return;
+    }
     setStep('busy');
     try {
       const address = await requestAccount();
@@ -112,7 +139,7 @@ export default function LoginCard() {
         <>
           <div>
             <h1 className="auth-h">Log in to Quarn</h1>
-            <p className="auth-sub">Sign in with your wallet. New here? You&rsquo;ll need an invite code.</p>
+            <p className="auth-sub">{open ? 'Sign in with your wallet. New here? Your account is made on first sign-in.' : <>Sign in with your wallet. New here? You&rsquo;ll need an invite code.</>}</p>
           </div>
           <div className="auth-stack">
             <button type="button" className="auth-btn primary" onClick={() => signIn()} disabled={busy} aria-busy={busy}>
@@ -124,8 +151,17 @@ export default function LoginCard() {
             <button type="button" className="auth-btn" onClick={() => setSoon('Email sign-in')} disabled={busy}><Mail aria-hidden />Continue with Email<span className="auth-soon">Soon</span></button>
             <button type="button" className="auth-btn" onClick={() => setSoon('Passkeys')} disabled={busy}><Fingerprint aria-hidden />Continue with Passkey<span className="auth-soon">Soon</span></button>
           </div>
+          {openIn && (
+            <div className="auth-stack" role="region" aria-label="Open in a wallet app">
+              <p className="auth-sub">No wallet in this browser. Open Quarn inside your wallet app to sign in:</p>
+              {WALLET_APPS.map((w) => (
+                <a key={w.name} className="auth-btn" href={w.link(window.location.href)}><Wallet aria-hidden />Open in {w.name}</a>
+              ))}
+              <button type="button" className="auth-link" onClick={() => { void navigator.clipboard?.writeText(window.location.href).then(() => setSoon('Link copied: paste it in your wallet app’s browser.')).catch(() => {}); }}>Other wallet? Copy the link</button>
+            </div>
+          )}
           {soon && <p className="auth-sub" role="status">{soon} isn&rsquo;t available yet. Use a wallet for now.</p>}
-          <p className="auth-switch">Have an invite code? <button type="button" onClick={() => { setError(null); setStep('invite'); }}>Enter it</button></p>
+          {!open && <p className="auth-switch">Have an invite code? <button type="button" onClick={() => { setError(null); setStep('invite'); }}>Enter it</button></p>}
         </>
       )}
 

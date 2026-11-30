@@ -32,6 +32,9 @@ const Env = z.object({
   APP_DOMAIN: z.string().default('app.quarn.xyz'),
   SESSION_TTL_HOURS: z.coerce.number().int().positive().default(168),
   MAX_KEYS_PER_USER: z.coerce.number().int().positive().default(10),
+  /** public launch: from this ISO time a new wallet signs up without an invite. 12:00 UTC = 19:00 WIB = 07:00 ET.
+   *  Set it to an empty value in agent.env to stay invite-only. */
+  PUBLIC_OPEN_AT: z.string().default('2026-11-30T12:00:00Z'),
   LEADERBOARD_MIN_CALLS: z.coerce.number().int().positive().default(200),
   WORKER_INTERVAL_SECONDS: z.coerce.number().int().positive().default(60),
   SNAPSHOT_RETENTION_DAYS: z.coerce.number().int().min(30).default(30),
