@@ -1,7 +1,8 @@
+import { createPublicClient, http } from 'viem';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BasedBotSource, DexScreenerSource, MockSource, RpcSource, type DataSource, type TokenInputs } from '@quarn/core';
+import { BasedBotSource, DexScreenerSource, MockSource, OnchainPoolSource, RpcSource, type DataSource, type TokenInputs } from '@quarn/core';
 import type { Config } from './config.js';
 import type { ChainRegistry } from './skills/chains.js';
 
@@ -34,11 +35,18 @@ export function fixtureSource(now: () => string = () => new Date().toISOString()
   return m;
 }
 
+/** Uniswap v4 PoolManagers on Elysium (launchpad pools live here) */
+const V4_MANAGERS = ['0xe2e105d3f7209a9da11f83ccf3e7398a753823f1', '0x5c54a7293d96b11a29a0256ee8dfdbc3059637da'];
+
 /** Real adapters in priority order, minus anything listed in DISABLE_SOURCES. */
 export function buildSources(cfg: Config, chains?: ChainRegistry): DataSource[] {
   // An adapter without its config would only ever answer "not configured" and cost 0.2 confidence on
   // every scan, so it is left out entirely; /v1/health lists what is active.
-  const all: DataSource[] = [new DexScreenerSource({ baseUrl: cfg.DEX_BASE_URL, chainId: cfg.DEX_CHAIN_ID })];
+  const dex = new DexScreenerSource({ baseUrl: cfg.DEX_BASE_URL, chainId: cfg.DEX_CHAIN_ID });
+  const all: DataSource[] = [];
+  // market data read from the pool onchain first (block-pinned, re-readable); DexScreener is its hint and the fallback
+  if (cfg.RPC_URL) all.push(new OnchainPoolSource({ client: (chains ? chains.client('elysium') : createPublicClient({ transport: http(cfg.RPC_URL, { timeout: 15_000 }) })) as never, hint: dex, managers: V4_MANAGERS, chunk: 50_000n }));
+  all.push(dex);
   if (cfg.RPC_URL) all.push(new RpcSource({ ...(chains ? { client: chains.client('elysium') as never } : { url: cfg.RPC_URL }), logRange: BigInt(cfg.RPC_LOG_RANGE), chunk: BigInt(cfg.RPC_LOG_RANGE) + 1n }));
   if (cfg.BASEDBOT_BASE_URL && cfg.BASEDBOT_LAUNCH_PATH) {
     all.push(new BasedBotSource({ baseUrl: cfg.BASEDBOT_BASE_URL, launchPath: cfg.BASEDBOT_LAUNCH_PATH, schemaVerified: cfg.BASEDBOT_SCHEMA_VERIFIED === '1' }));

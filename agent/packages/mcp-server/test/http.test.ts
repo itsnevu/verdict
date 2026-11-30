@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DexScreenerSource, RpcSource, BasedBotSource } from '@quarn/core';
+import { DexScreenerSource, OnchainPoolSource, RpcSource, BasedBotSource } from '@quarn/core';
 import { buildApp } from '../src/http/app.js';
 import { leaderboard } from '../src/agents.js';
 import { loadConfig, parseApiKeys } from '../src/config.js';
@@ -176,7 +176,7 @@ describe('config and sources', () => {
     expect(buildSources(cfg).map((s) => s.name)).toEqual(['mock', 'dexscreener']);
     // adapters without config are left out instead of costing confidence on every scan
     expect(buildSources(loadConfig({})).map((s) => s.constructor)).toEqual([DexScreenerSource]);
-    expect(buildSources(loadConfig({ RPC_URL: 'https://rpc.example', BASEDBOT_BASE_URL: 'https://bb.example', BASEDBOT_LAUNCH_PATH: '/t/{address}' })).map((s) => s.constructor)).toEqual([DexScreenerSource, RpcSource, BasedBotSource]);
+    expect(buildSources(loadConfig({ RPC_URL: 'https://rpc.example', BASEDBOT_BASE_URL: 'https://bb.example', BASEDBOT_LAUNCH_PATH: '/t/{address}' })).map((s) => s.constructor)).toEqual([OnchainPoolSource, DexScreenerSource, RpcSource, BasedBotSource]);
   });
   it('a scan still completes, degraded, with one adapter switched off', async () => {
     const cfg = loadConfig({ DISABLE_SOURCES: 'dexscreener', USE_MOCK_SOURCE: '1' });

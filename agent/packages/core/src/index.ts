@@ -8,6 +8,7 @@ export * from './sources/retry.js';
 export * from './sources/mock.js';
 export * from './sources/dexscreener.js';
 export * from './sources/rpc.js';
+export * from './sources/pool.js';
 export * from './sources/basedbot.js';
 export * from './sources/collect.js';
 export * from './envelope/tools.js';

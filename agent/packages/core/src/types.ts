@@ -24,6 +24,41 @@ export interface MarketData {
   sells24h: number | null;
   uniqueWallets24h: number | null;
   pairCreatedAt: string | null; // ISO UTC
+  /** pool id (Uniswap v4: 32-byte id) as the source reported it; a hint, checked onchain by the pool source */
+  poolId?: string | null;
+  quoteAddress?: string | null;
+  /** price in quote-token units, as the source reported it */
+  priceNative?: number | null;
+  /** set when the values were read from the pool onchain: every block they came from, so anyone can re-read them */
+  onchain?: OnchainMarketProvenance;
+  /** the offchain answer for the same pool, kept for comparison only (never scored when onchain data exists) */
+  check?: { source: string; mcUsd: number; liqUsd: number; vol24hUsd: number | null; priceUsd: number | null } | null;
+}
+
+export interface OnchainMarketProvenance {
+  chain: string;
+  manager: string;
+  poolId: string;
+  currency0: string;
+  currency1: string;
+  tokenIsCurrency0: boolean;
+  /** price, in-range liquidity and supply were read at this block */
+  atBlock: string;
+  /** Swap logs counted for 24h and 6h volume, trades, buys and sells (inclusive) */
+  window24h: { fromBlock: string; toBlock: string };
+  window6h: { fromBlock: string; toBlock: string };
+  /** pool Initialize block (age); null when it was not found in the searched range */
+  createdBlock: string | null;
+  sqrtPriceX96: string;
+  liquidity: string;
+  totalSupply: string;
+  /** all values in quote-token units; ratios (liq/mc, vol/mc, buys/sells) need nothing else */
+  quote: { mc: number; liq: number; vol24h: number; vol6h: number; price: number };
+  /** quote → USD for the absolute thresholds only (liquidity under $3,000); offchain, named here */
+  quoteUsd: number;
+  quoteUsdSource: string;
+  /** liquidity is the in-range (virtual) reserves at the current price, the depth a trade meets right now */
+  liquidityBasis: 'in-range virtual reserves';
 }
 
 export interface HolderData {

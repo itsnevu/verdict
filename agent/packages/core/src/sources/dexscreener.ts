@@ -65,6 +65,9 @@ export function parseDexScreener(body: unknown, address: string, chainId: string
     name: typeof p.baseToken?.name === 'string' ? p.baseToken.name : null,
     // Uniswap v4 identifies pools by a 32-byte id, not an address; only 20-byte pair addresses are usable as holders
     pairAddress: typeof p.pairAddress === 'string' && /^0x[0-9a-fA-F]{40}$/.test(p.pairAddress) ? p.pairAddress.toLowerCase() : null,
+    poolId: typeof p.pairAddress === 'string' && /^0x[0-9a-fA-F]{64}$/.test(p.pairAddress) ? p.pairAddress.toLowerCase() : null,
+    quoteAddress: typeof p.quoteToken?.address === 'string' ? p.quoteToken.address.toLowerCase() : null,
+    priceNative: num(p.priceNative),
     priceUsd: num(p.priceUsd),
     mcUsd: mc,
     liqUsd: liq,
