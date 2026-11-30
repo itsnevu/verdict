@@ -260,7 +260,7 @@ export default function ProChart({ chain, pool, token, sym, quote, quoteAddr, qu
     return () => clearInterval(id);
   }, [load]);
   useEffect(() => { if (data.current.length) render(); }, [render]);
-  useEffect(() => { const id = setInterval(() => setClock(new Date().toLocaleTimeString('en-US', { hour12: false, timeZone: 'America/New_York' }) + ' America/New_York'), 1000); return () => clearInterval(id); }, []);
+  useEffect(() => { const id = setInterval(() => setClock(new Date().toLocaleTimeString('en-US', { hour12: false, timeZone: 'America/New_York' }) + ' US'), 1000); return () => clearInterval(id); }, []);
 
   // ── drawing overlay ──
   const toPt = (x: number, y: number): Pt | null => {
