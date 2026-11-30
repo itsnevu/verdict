@@ -12,7 +12,7 @@ import { ChainRegistry } from './skills/chains.js';
 import { openchainLookup, type SigLookup } from './skills/tx.js';
 import { dexPairs, type DexFetch } from './skills/deep.js';
 
-export type Oracle = Pick<OracleClient, 'read' | 'readConfirmed' | 'attest' | 'blockNumber' | 'writable' | 'txUrl' | 'address' | 'chainId' | 'status'>;
+export type Oracle = Pick<OracleClient, 'read' | 'readConfirmed' | 'roles' | 'attester' | 'attest' | 'blockNumber' | 'writable' | 'txUrl' | 'address' | 'chainId' | 'status'>;
 
 export interface ScanResult {
   rating: Rating;

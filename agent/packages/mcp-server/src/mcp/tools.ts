@@ -25,7 +25,7 @@ export const keyHash = (apiKey: string) => sha(`verdict-key:${apiKey}`);
 export const quotaKeyOf = (c: CallCtx) => (c.apiKey ? `key:${keyHash(c.apiKey).slice(0, 24)}` : c.user ? `user:${c.user.toLowerCase()}` : `ip:${c.ip ?? c.agentId}`);
 
 const addr = z.string().describe('token contract address, 0x + 40 hex (any case)');
-const LABELS = ['HEALTHY', 'WATCH', 'DECAYING', 'COLLAPSING', 'DEAD'] as const;
+const LABELS = ['HEALTHY', 'WATCH', 'DECAYING', 'COLLAPSING', 'DEAD', 'UNRATED'] as const;
 const idem = z.string().min(8).max(128).describe('unique key per intended write; retries with the same key and args return the original result');
 
 interface ToolDef<S extends z.ZodTypeAny> {
@@ -109,11 +109,28 @@ export const TOOL_DEFS = [
       const match = stored.score === recomputed.score && stored.label === recomputed.label;
       const sameEngine = stored.engineVersion === ENGINE_VERSION;
       const manifest = inputManifest(rec.inputs, rec.score.engineVersion);
+      const hash = inputsHash(rec.inputs);
+      // who stands behind the onchain copy, and whether it is this exact rating; never fails the verify if the RPC is slow
+      const o = svc.oracle;
+      const oracle = o ? await (async () => {
+        const [roles, onchain] = await Promise.all([o.roles().catch(() => null), o.read(address as `0x${string}`).catch(() => null)]);
+        return {
+          address: o.address, chainId: o.chainId, owner: roles?.owner ?? null, pendingOwner: roles?.pendingOwner ?? null,
+          serverAttester: o.attester, onchain,
+          onchainMatchesThisRating: onchain?.attested ? onchain.inputsHash?.toLowerCase() === hash.toLowerCase() : false,
+          howToCheck: [
+            `1. Download these inputs: GET https://quarn.xyz/v1/ratings/${address}${a.at ? `?at=${a.at}` : ''} (data.inputs).`,
+            '2. Hash them: keccak256 of canonical JSON (keys sorted, no whitespace, undefined dropped) must equal data.inputsHash.',
+            `3. Read the chain: ratingOf(${address}) on ${o.address} (chain ${o.chainId}); its inputsHash must equal data.inputsHash, and its attester must be an address isAttester() returns true for.`,
+            '4. Re-run the engine on data.inputs with the engineVersion in data.stored; score and label must equal data.stored.',
+          ],
+        };
+      })() : null;
       const brief = match
         ? `Verified: the stored ${tokenName(rec.score.symbol, address)} rating (${stored.score}, ${stored.label}) is exactly what engine ${stored.engineVersion} gives its recorded inputs${sameEngine ? '' : ` (current engine is ${ENGINE_VERSION}; scan again for a rating under it)`}. ${manifest.summary.ok} signal(s) ok, ${manifest.summary.sourceFailed} source failure(s), ${manifest.summary.partial} partial.`
         : `Mismatch: stored ${stored.score} (${stored.label}) but engine ${stored.engineVersion} gives the recorded inputs ${recomputed.score} (${recomputed.label}).`;
       return {
-        data: { address, evaluatedAt: rec.inputs.now, match, sameEngine, stored, recomputed, inputsHash: inputsHash(rec.inputs), inputs: rec.inputs, manifest },
+        data: { address, evaluatedAt: rec.inputs.now, match, sameEngine, stored, recomputed, inputsHash: hash, oracle, inputs: rec.inputs, manifest },
         brief,
         nextActions: checkActions([{ tool: 'quarn_scan_token', reason: 'get a fresh rating with current inputs', args: { address } }]),
         _meta: { fetchedAt: rec.inputs.now, sources: rec.inputs.sources, confidence: rec.score.confidence, inputs: manifest.summary },
@@ -307,6 +324,7 @@ export const ATTEST_DEF = def({
     if (prior) return { data: { ...prior, replayed: true }, brief: `The rating for ${address} is already recorded onchain (repeated request).`, nextActions: [], _meta: { confidence: null } };
     const r = await svc.scan(address);
     const block = await o.blockNumber();
+    if (r.rating.label === 'UNRATED') throw new QuarnError('UNRATED', `${address} is UNRATED (confidence ${r.rating.confidence}, ${r.rating.coverage.signals}/${r.rating.coverage.of} signals): too little data to put a label onchain`, true, 'scan again later when more signals have data; UNRATED ratings are never written to QuarnOracle', 409);
     const payload = toOracleRating(r.rating, r.inputs, block);
     if (!payload) throw errors.insufficient(address);
     const current = await o.read(address as `0x${string}`);

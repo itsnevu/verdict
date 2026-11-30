@@ -2,7 +2,11 @@ import type { BreakdownRow, Flag, Label, OverrideHit, TokenInputs, Rating } from
 import { clamp, piecewise, round } from './clamp.js';
 import { SIGNALS, ageHours } from './signals.js';
 
-export const ENGINE_VERSION = '1.2.0';
+export const ENGINE_VERSION = '1.3.0';
+
+/** 1.3.0: below either bar the label is UNRATED instead of HEALTHY/WATCH/... (the score stays, as provisional) */
+export const MIN_LABEL_CONFIDENCE = 0.6;
+export const MIN_LABEL_COVERAGE = 0.6;
 
 /**
  * The inputs as a given engine version reads them. Older versions keep their exact behaviour so a stored rating
@@ -146,6 +150,10 @@ export function evaluate(raw: TokenInputs, engineVersion = ENGINE_VERSION): Rati
   const totalW = rows.reduce((a, r) => a + r.weight, 0);
   const known = okRows.reduce((a, r) => a + (r.score ?? 0) * r.weight, 0);
   const coverage = { signals: okRows.length, of: rows.length, weight: round(covered / totalW, 2) };
+  if (label !== null && label !== 'DEAD' && !['1.0.0', '1.1.0', '1.2.0'].includes(engineVersion) && (confidence < MIN_LABEL_CONFIDENCE || coverage.weight < MIN_LABEL_COVERAGE)) {
+    overrides.push({ rule: 'low_coverage_or_confidence', effect: `label UNRATED (confidence ${confidence} < ${MIN_LABEL_CONFIDENCE} or signal weight ${coverage.weight} < ${MIN_LABEL_COVERAGE}); score is provisional` });
+    label = 'UNRATED';
+  }
   const scoreRange = okRows.length ? { low: round(known / totalW), high: round((known + (totalW - covered) * 100) / totalW) } : null;
   return {
     address: i.address,

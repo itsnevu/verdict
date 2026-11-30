@@ -23,6 +23,13 @@ export default function Oracle() {
             <span className="label" style={{ color: '#FFB572' }}>Contract address</span>
             <p>{o.notice}</p>
             <p><a href={o.explorer} target="_blank" rel="noreferrer" style={{ fontFamily: 'var(--mono)', wordBreak: 'break-all' }}>{o.address} ↗</a></p>
+            <dl style={{ display: 'grid', gap: 8, margin: '8px 0 0' }}>
+              {o.roles.map((r) => (
+                <div key={r.k}><dt className="label">{r.k}</dt><dd style={{ margin: 0 }}><code style={{ wordBreak: 'break-all' }}>{r.v}</code><p className="meta" style={{ margin: '2px 0 0' }}>{r.d}</p></dd></div>
+              ))}
+            </dl>
+            <span className="label" style={{ marginTop: 10, display: 'block' }}>Check a rating against the chain</span>
+            <ol className="meta" style={{ margin: '4px 0 0', paddingLeft: 18, display: 'grid', gap: 4 }}>{o.howToCheck.map((h) => <li key={h}>{h}</li>)}</ol>
           </div>
         </div>
         <div>

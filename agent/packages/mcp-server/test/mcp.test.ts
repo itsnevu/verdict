@@ -60,7 +60,7 @@ describe('tools', () => {
     expect(r.isError).toBe(false);
     expect(env.data.label).toBe('HEALTHY');
     expect(env.brief).toMatch(/^RUSHR scores/);
-    expect(env._meta).toMatchObject({ engineVersion: '1.2.0', costUnits: 1, agentId: 'agent-a' });
+    expect(env._meta).toMatchObject({ engineVersion: '1.3.0', costUnits: 1, agentId: 'agent-a' });
     expect(env._meta.degraded).toBe(false); // mock answers every method completely, so basedbot is never needed
     expect(Array.isArray(env._meta.sources)).toBe(true);
     const deg = await call(svc, 'quarn_scan_token', { address: T.degraded });

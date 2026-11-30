@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { evaluate, inputManifest, parseDexScreener, type TokenInputs } from '@quarn/core';
+import { evaluate, inputManifest, parseDexScreener, toOracleRating, type TokenInputs } from '@quarn/core';
 
 const fx = (n: string): TokenInputs =>
   JSON.parse(readFileSync(fileURLToPath(new URL(`../../../test/fixtures/${n}.json`, import.meta.url)), 'utf8'));
@@ -130,5 +130,29 @@ describe('engine 1.2.0: a thin approximate holder reconstruction is dropped, wit
     const m = row(inputManifest(i), 'top10_share');
     expect(m).toMatchObject({ status: 'partial', handling: 'used', value: 0.3 });
     expect(m.note).toMatch(/^used/);
+  });
+});
+
+describe('engine 1.3.0: thin data is UNRATED, never HEALTHY', () => {
+  const thin = () => {
+    const i = fx('degraded');
+    i.holders = { top10Share: 0.000035, devShare: null, holderCount: 1, holderCount24hAgo: null, approximate: true } as TokenInputs['holders'];
+    i.sources = i.sources.map((s) => (s.method === 'getHolders' ? { ...s, complete: false, error: 'approximate' } : s));
+    i.market = { ...i.market!, uniqueWallets24h: null };
+    return i;
+  };
+  it('low confidence or low coverage gets UNRATED with the reason, and keeps the provisional score and range', () => {
+    const r = evaluate(thin());
+    expect(r.label).toBe('UNRATED');
+    expect(r.score).not.toBeNull();
+    expect(r.scoreRange).not.toBeNull();
+    expect(r.overrides.some((o) => o.rule === 'low_coverage_or_confidence')).toBe(true);
+  });
+  it('a rating made by 1.2.0 keeps its label when re-run with 1.2.0', () => {
+    expect(evaluate(thin(), '1.2.0').label).not.toBe('UNRATED');
+  });
+  it('UNRATED is never turned into an onchain payload', () => {
+    const i = thin();
+    expect(toOracleRating(evaluate(i), i, 1n)).toBeNull();
   });
 });

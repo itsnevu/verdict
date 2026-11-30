@@ -103,7 +103,8 @@ export interface TokenInputs {
   synthetic?: boolean;
 }
 
-export type Label = 'HEALTHY' | 'WATCH' | 'DECAYING' | 'COLLAPSING' | 'DEAD';
+/** UNRATED (engine 1.3.0+): too little data to label; the score is provisional, read it with coverage and scoreRange */
+export type Label = 'HEALTHY' | 'WATCH' | 'DECAYING' | 'COLLAPSING' | 'DEAD' | 'UNRATED';
 
 export type Flag =
   | 'PUMP_EXHAUSTED'

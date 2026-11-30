@@ -2,7 +2,8 @@ import { keccak256, stringToHex, toHex, type Hex } from 'viem';
 import type { Flag, Label, TokenInputs, Rating } from './types.js';
 
 /** Order must match `QuarnOracle.Label`. */
-export const LABEL_INDEX: Record<Label, number> = { HEALTHY: 0, WATCH: 1, DECAYING: 2, COLLAPSING: 3, DEAD: 4 };
+/** The deployed QuarnOracle knows these five labels; UNRATED ratings are never written onchain. */
+export const LABEL_INDEX: Record<Exclude<Label, 'UNRATED'>, number> = { HEALTHY: 0, WATCH: 1, DECAYING: 2, COLLAPSING: 3, DEAD: 4 };
 export const LABELS_BY_INDEX: Label[] = ['HEALTHY', 'WATCH', 'DECAYING', 'COLLAPSING', 'DEAD'];
 
 /** Bit positions must match `QuarnOracle.FLAG_*`. */
@@ -49,7 +50,7 @@ export interface OracleRating {
 
 /** Maps an engine rating to the contract struct. Returns null when there is no rating to attest. */
 export function toOracleRating(v: Rating, i: TokenInputs, sourceBlock: bigint): OracleRating | null {
-  if (v.score === null || v.label === null) return null;
+  if (v.score === null || v.label === null || v.label === 'UNRATED') return null;
   return {
     score: Math.max(0, Math.min(100, Math.round(v.score))),
     label: LABEL_INDEX[v.label],

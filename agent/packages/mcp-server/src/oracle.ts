@@ -78,6 +78,19 @@ export class OracleClient {
     };
   }
 
+  /** owner and pending owner, read live (the owner manages attesters and can pause; it cannot change ratings) */
+  async roles(): Promise<{ owner: Hex; pendingOwner: Hex | null }> {
+    const abi = [
+      { type: 'function', name: 'owner', stateMutability: 'view', inputs: [], outputs: [{ type: 'address' }] },
+      { type: 'function', name: 'pendingOwner', stateMutability: 'view', inputs: [], outputs: [{ type: 'address' }] },
+    ] as const;
+    const [owner, pending] = await Promise.all([
+      this.pub.readContract({ address: this.address, abi, functionName: 'owner' }),
+      this.pub.readContract({ address: this.address, abi, functionName: 'pendingOwner' }),
+    ]);
+    return { owner, pendingOwner: /^0x0{40}$/i.test(pending) ? null : pending };
+  }
+
   async status() {
     const [paused, canAttest] = await Promise.all([
       this.pub.readContract({ address: this.address, abi: QUARN_ORACLE_ABI, functionName: 'paused' }),

@@ -57,6 +57,8 @@ class FakeOracle implements Oracle {
   /** how many reads after a write still look like a lagging RPC node (attested: false) */
   lag = 0;
   private stale = 0;
+  attester = '0x00000000000000000000000000000000000a77e5' as `0x${string}`;
+  async roles() { return { owner: '0x0000000000000000000000000000000000000001' as `0x${string}`, pendingOwner: null }; }
   async blockNumber() { return 115_000_000n; }
   async status() { return { paused: false, canAttest: true }; }
   async readConfirmed(token: `0x${string}`, inputsHash: `0x${string}`, _atBlock: bigint) {
@@ -168,5 +170,23 @@ describe('quarn_attest_token reads back only once the write is visible', () => {
     expect(d.onchain.attested).toBe(true);
     expect(d.onchain.inputsHash).toBe(d.inputsHash);
     expect((out.envelope as { brief: string }).brief).toMatch(/read back onchain with the same inputsHash/);
+  });
+});
+
+describe('quarn_verify_rating shows who stands behind the onchain copy', () => {
+  it('owner, attester, the onchain rating and whether its hash is this rating, plus the steps to check it', async () => {
+    const o = new FakeOracle();
+    const { svc } = withOracle(o);
+    const key = await withKey(svc, ['attest']);
+    const at = await runTool(svc, 'quarn_attest_token', { address: T.zolva, idempotencyKey: 'verify-oracle-01' }, { agentId: 'a', apiKey: key });
+    expect(at.ok).toBe(true);
+    const v = await runTool(svc, 'quarn_verify_rating', { address: T.zolva }, { agentId: 'a', apiKey: null });
+    const d = (v.envelope as { data: any }).data;
+    expect(d.oracle.address).toBe(o.address);
+    expect(d.oracle.owner).toMatch(/^0x/);
+    expect(d.oracle.serverAttester).toBe(o.attester);
+    expect(d.oracle.onchain.attested).toBe(true);
+    expect(d.oracle.onchainMatchesThisRating).toBe(true);
+    expect(d.oracle.howToCheck).toHaveLength(4);
   });
 });

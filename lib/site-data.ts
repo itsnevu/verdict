@@ -386,6 +386,17 @@ export const connect = {
 export const oracle = {
   badge: `Verify · onchain on ${brand.chain}`,
   address: '0xf3115b5170cd672efe62a84428196dbe8354c525',
+  attester: '0xBd81fbA7B5F36263f89c824A6098eDdAa6f0D65A',
+  roles: [
+    { k: 'Attester', v: '0xBd81fbA7B5F36263f89c824A6098eDdAa6f0D65A', d: 'The Quarn server key. It can only write ratings: isAttester(address) returns true for it.' },
+    { k: 'Owner', v: 'read owner() on the contract', d: 'Adds or removes attesters and can pause. It cannot change or delete a rating.' },
+  ],
+  howToCheck: [
+    'GET quarn.xyz/v1/ratings/<token>: the inputs, inputsHash, the onchain copy and whether they match.',
+    'keccak256 of the inputs as canonical JSON (sorted keys, no spaces) must equal inputsHash.',
+    'ratingOf(token) on the contract must return the same inputsHash, written by an attester.',
+    'Re-run the engine version named in the rating on those inputs: same score, same label.',
+  ],
   explorer: 'https://elysium.kinetiq.xyz/explorer/address/0xf3115b5170cd672efe62a84428196dbe8354c525',
   title: 'Re-run any rating yourself.',
   sub: `Every rating is stored with the exact inputs it used, each with the time it was fetched and the source that gave it. Fetch them, hash them, re-run the engine and compare. Attested ratings are also written to QuarnOracle on ${brand.chain}, with the keccak256 of those inputs, so a contract can check them with isHealthy().`,
