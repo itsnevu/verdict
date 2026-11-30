@@ -1,8 +1,18 @@
 import { NextResponse } from 'next/server';
 
-import { limit } from '@/lib/server/ratelimit';
+import { clientIp, limit } from '@/lib/server/ratelimit';
+import { sessionToken } from '@/lib/server/quarn';
 
 const API = process.env.QUARN_API_URL ?? 'http://127.0.0.1:8080';
+
+
+/** Who is checking: the signed-in wallet's session, else the visitor's IP, so each person counts once in the owner's ranking and gets their own quota. */
+async function who(req: Request): Promise<Record<string, string>> {
+  const h: Record<string, string> = { 'x-agent-id': 'landing-try-live' };
+  const s = await sessionToken(); if (s) h['x-quarn-session'] = s;
+  const ip = clientIp(req); if (ip) h['x-forwarded-for'] = ip;
+  return h;
+}
 
 /** Read-only skills the landing may run. Anything that writes, watches or attests stays agent-only. */
 const ALLOWED: Record<string, (a: string) => Record<string, unknown>> = {
@@ -26,7 +36,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ name: s
   try {
     const r = await fetch(`${API}/mcp`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-agent-id': 'landing-try-live' },
+      headers: { 'content-type': 'application/json', ...(await who(_req)) },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: build(addr.toLowerCase()) } }),
       signal: AbortSignal.timeout(55_000),
       cache: 'no-store',
