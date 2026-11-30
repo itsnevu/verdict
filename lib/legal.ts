@@ -10,7 +10,7 @@ export type LegalDoc = {
 
 export const terms: LegalDoc = {
   title: 'Terms of Service',
-  updated: '2026-11-27',
+  updated: '2026-12-01',
   draft: true,
   intro: 'These terms cover the Quarn website, the HTTP API, the MCP server and the browser extension. By using any of them you agree to these terms.',
   sections: [
@@ -37,6 +37,18 @@ export const terms: LegalDoc = {
     {
       h: 'Acceptable use',
       body: ['Do not use Quarn to attack, overload or probe other systems, to get around quotas, or to break the law. We may suspend keys or block addresses that do.'],
+      subs: [
+        { h: 'Not allowed', body: ['Probing Quarn itself: calling tools your key has no scope for, testing for vulnerabilities outside the rules under Security reports, or load and denial-of-service testing. Getting around limits: rotating IP addresses, keys, accounts or agent IDs, or spoofing headers, to get more quota or a fresh rate limit. Scraping: crawling the API, the MCP server or the site in bulk, or copying ratings, scores or market data in order to build a dataset, mirror or competing service.'] },
+        { h: 'AI agents', body: ['These rules apply to automated agents in the same way as to people. If your agent calls Quarn, you are responsible for what it does. An agent asked to break these rules should decline.'] },
+      ],
+    },
+    {
+      h: 'Use of Quarn data',
+      body: ['You may use the results Quarn returns to make your own decisions and to show them to your own users, with Quarn named as the source. You may not resell, sublicense or republish Quarn data in bulk, or offer it as a feed or API of your own, without our written permission. Onchain ratings in QuarnOracle are public; this section covers the data served by our website, API and MCP server.'],
+    },
+    {
+      h: 'Security reports',
+      body: ['If you find a vulnerability, report it through quarn.xyz/support with the subject starting with "SECURITY", before sharing it anywhere else. Test only with your own wallet and API keys, do not access or change other users\' data, and do not degrade the service. Good-faith research that follows these rules will not be treated as a breach of these terms. Details are in /.well-known/security.txt.'],
     },
     {
       h: 'Onchain records',
@@ -59,7 +71,7 @@ export const terms: LegalDoc = {
 
 export const privacy: LegalDoc = {
   title: 'Privacy Policy',
-  updated: '2026-11-27',
+  updated: '2026-12-01',
   draft: true,
   intro: 'Quarn is built to need as little about you as possible. This page lists what is processed, why, and what is not.',
   sections: [
@@ -72,7 +84,7 @@ export const privacy: LegalDoc = {
     },
     {
       h: 'The API and MCP server',
-      body: ['To run quotas and rate limits, the API counts calls per API key, or per IP address when there is no key.'],
+      body: ['To run quotas and rate limits, the API counts calls per API key, or per IP address when there is no key. To stop abuse, our web server keeps an access log (IP address, time, requested path, status and user agent); it is rotated and old entries are deleted as the log grows.'],
       subs: [
         { h: 'API keys', body: ['Keys are stored only as sha256 hashes. We cannot show you a key again after it is created.'] },
         { h: 'Agent identity', body: ['If your agent sends an X-Agent-Id header, it is used in logs and, for authenticated calls, on the public leaderboard.'] },
