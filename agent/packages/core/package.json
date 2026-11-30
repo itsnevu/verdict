@@ -8,6 +8,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./verify": {
+      "types": "./dist/verify.d.ts",
+      "default": "./dist/verify.js"
     }
   },
   "scripts": {
@@ -16,5 +20,18 @@
   "dependencies": {
     "viem": "^2.57.20",
     "zod": "^4.6.7"
+  },
+  "private": true,
+  "description": "Quarn's deterministic token rating engine: nine onchain signals, fixed weights, an input manifest, and a verifier that re-runs any rating against QuarnOracle.",
+  "bin": {
+    "quarn-verify": "bin/quarn-verify.mjs"
+  },
+  "files": [
+    "dist",
+    "bin",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=18"
   }
 }

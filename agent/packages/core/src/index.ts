@@ -15,3 +15,4 @@ export * from './envelope/tools.js';
 export * from './envelope/envelope.js';
 export * from './registry.js';
 export * from './onchain.js';
+export * from './verify.js';
