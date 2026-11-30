@@ -2,7 +2,20 @@ import type { BreakdownRow, Flag, Label, OverrideHit, TokenInputs, Rating } from
 import { clamp, piecewise, round } from './clamp.js';
 import { SIGNALS, ageHours } from './signals.js';
 
-export const ENGINE_VERSION = '1.0.0';
+export const ENGINE_VERSION = '1.1.0';
+
+/**
+ * The inputs as a given engine version reads them. Older versions keep their exact behaviour so a stored rating
+ * always re-runs to the same score (quarn_verify_rating).
+ * 1.1.0: an approximate holder reconstruction that found a 0% top-10 share found nothing, not a perfect spread;
+ *        that signal is left out instead of scoring 100.
+ */
+export function effectiveInputs(i: TokenInputs, engineVersion = ENGINE_VERSION): TokenInputs {
+  if (engineVersion === '1.0.0') return i;
+  const h = i.holders;
+  if (h && h.approximate && !(h.top10Share > 0)) return { ...i, holders: { ...h, top10Share: Number.NaN } };
+  return i;
+}
 
 export function labelFor(score: number): Label {
   if (score >= 75) return 'HEALTHY';
@@ -51,7 +64,8 @@ export function bundleShare(i: TokenInputs): number | null {
 
 const STALE_MS = 120_000;
 
-export function evaluate(i: TokenInputs, engineVersion = ENGINE_VERSION): Rating {
+export function evaluate(raw: TokenInputs, engineVersion = ENGINE_VERSION): Rating {
+  const i = effectiveInputs(raw, engineVersion);
   const { score: base, rows, raws } = baseScore(i);
   const overrides: OverrideHit[] = [];
   const flags = new Set<Flag>();

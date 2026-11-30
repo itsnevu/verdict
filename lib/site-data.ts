@@ -341,12 +341,12 @@ export const access = {
     },
     {
       name: 'With a key', price: `All ${toolCatalog.length} tools`, unit: 'quota per key', featured: true,
-      bullets: ['Watch tokens and get alerts', 'Prepare swaps and revokes you sign', 'Your rules enforced from QUARN.md', 'Attest ratings onchain', 'Scoped keys, shown once, stored hashed'],
+      bullets: ['Watch tokens and get alerts', 'Prepare swaps and revokes you sign', 'Your rules enforced from QUARN.md', 'Re-run any stored rating from its inputs', 'Scoped keys, shown once, stored hashed'],
       cta: { label: 'Connect your agent', href: '/#connect' },
     },
     {
-      name: 'In your contract', price: 'isHealthy()', unit: 'one view call', featured: false,
-      bullets: ['Read ratings from QuarnOracle', 'Gate on score and maximum age', 'Holds no funds, cannot be upgraded', 'Inputs committed with keccak256', 'Address announced only on official channels'],
+      name: 'In your contract · soon', price: 'isHealthy()', unit: 'not deployed yet', featured: false,
+      bullets: ['Planned: read ratings from QuarnOracle', 'Gate on score and maximum age', 'Written to hold no funds and not be upgradeable', 'Inputs committed with keccak256', 'Address announced only on official channels'],
       cta: { label: 'Read the oracle docs', href: docLink('oracle') },
     },
   ],
@@ -384,9 +384,9 @@ export const connect = {
 
 /* ───────── Oracle ───────── */
 export const oracle = {
-  badge: `Onchain · ${brand.chain}`,
-  title: 'Ratings other contracts can read.',
-  sub: `QuarnOracle records each rating on ${brand.chain} with a hash of the inputs behind it. It holds no funds and cannot be upgraded.`,
+  badge: 'Verify',
+  title: 'Re-run any rating yourself.',
+  sub: `Every rating is stored with the exact inputs it used, each with the time it was fetched and the source that gave it. Fetch them, hash them, re-run the engine and compare. Onchain recording through QuarnOracle on ${brand.chain} comes next; it is not deployed yet.`,
   solidity: `interface IQuarnOracle {
   function isHealthy(address token, uint8 minScore, uint64 maxAge)
     external view returns (bool);
@@ -404,12 +404,14 @@ require(
     { k: '~68k', v: 'gas per rating' },
   ],
   verify: [
-    { n: 'Scan', d: 'quarn_scan_token returns the score and the exact inputs it used.' },
+    { n: 'Scan', d: 'quarn_scan_token returns the score plus an input manifest: per signal ok, no data, source failed, partial or stale, with fetch times.' },
+    { n: 'Fetch the inputs', d: 'quarn_verify_rating, or GET /v1/ratings/<token>, returns the exact recorded inputs behind a stored rating.' },
     { n: 'Hash', d: 'keccak256 of the canonical inputs: same data, same hash.' },
-    { n: 'Read onchain', d: 'ratingOf(token) on QuarnOracle returns score, label and inputsHash.' },
-    { n: 'Match', d: 'Equal hashes mean the onchain rating is this exact rating.' },
+    { n: 'Re-run', d: 'The fixed engine scores those inputs again; a failed source is dropped and reweighted, never read as 0.' },
   ],
-  notice: `QuarnOracle is written and tested; it is not deployed yet. The address will be announced only on ${brand.officialChannels}. Any address you see elsewhere is not ours.`,
+  /** what the contract will do once deployed: written and tested, not live */
+  plannedNote: 'Planned contract, not deployed: the figures below describe QuarnOracle as written and tested.',
+  notice: `QuarnOracle is written and tested; it is not deployed yet, so none of its properties can be checked onchain today. The address will be announced only on ${brand.officialChannels}. Any address you see elsewhere is not ours.`,
 };
 
 /* ───────── Builders (collab CTA) ───────── */

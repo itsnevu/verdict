@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { rpcContext } from '../rpc/client.js';
 import {
-  SIGNALS, TOOLS, QuarnError, inputsHash, toOracleRating, checkActions, errors, meta, normAddress, scanNextActions, tokenName, trustScore, inputManifest,
+  SIGNALS, TOOLS, QuarnError, inputsHash, toOracleRating, checkActions, errors, meta, normAddress, scanNextActions, tokenName, trustScore, inputManifest, evaluate, ENGINE_VERSION,
   type Envelope, type ErrorEnvelope, type Label, type NextAction, type ToolName,
 } from '@quarn/core';
 import { sha, type QuarnService } from '../service.js';
@@ -87,6 +87,35 @@ export const TOOL_DEFS = [
         brief: data.length ? `${data.length} token(s) listed${a.label ? ` with label ${a.label}` : ''}; top is ${tokenName(top!.symbol, top!.address)} at score ${top!.score} (${top!.label}).` : 'No tokens match this filter yet.',
         nextActions: checkActions(top ? [{ tool: 'quarn_scan_token', reason: 'refresh the top candidate before acting', args: { address: top.address } }] : []),
         _meta: { confidence: null },
+      };
+    },
+  }),
+  def({
+    name: 'quarn_verify_rating',
+    description:
+      'Re-run a stored rating from the exact inputs it was computed from. Returns the inputs (every value with the time it was fetched and the source that gave it), ' +
+      'their keccak256 inputsHash, the input manifest, the stored score and the score the engine gives those inputs now, and whether they match. ' +
+      'Use to audit a score you were shown, or before trusting a number from a feed. Omit `at` for the latest rating. Cost: 0.2 units.',
+    input: z.object({ address: addr, at: z.string().datetime().optional().describe('ISO time of the rating (evaluatedAt / scannedAt); omit for the latest') }),
+    cost: () => TOOLS.quarn_verify_rating.cost,
+    async run(a, _c, svc) {
+      const address = normAddress(a.address);
+      const rec = await svc.store.ratingRecord(address, a.at ? new Date(a.at).toISOString() : undefined);
+      if (!rec) throw errors.notFoundGeneric(a.at ? `a rating for ${address} at ${a.at}` : `a stored rating for ${address} (scan it first)`);
+      const again = evaluate(rec.inputs, rec.score.engineVersion);
+      const stored = { score: rec.score.score, label: rec.score.label, confidence: rec.score.confidence, engineVersion: rec.score.engineVersion };
+      const recomputed = { score: again.score, label: again.label, confidence: again.confidence, engineVersion: ENGINE_VERSION };
+      const match = stored.score === recomputed.score && stored.label === recomputed.label;
+      const sameEngine = stored.engineVersion === ENGINE_VERSION;
+      const manifest = inputManifest(rec.inputs, rec.score.engineVersion);
+      const brief = match
+        ? `Verified: the stored ${tokenName(rec.score.symbol, address)} rating (${stored.score}, ${stored.label}) is exactly what engine ${ENGINE_VERSION} gives its recorded inputs. ${manifest.summary.ok} signal(s) ok, ${manifest.summary.sourceFailed} source failure(s), ${manifest.summary.partial} partial.`
+        : `Mismatch: stored ${stored.score} (${stored.label}, engine ${stored.engineVersion}) but the recorded inputs now give ${recomputed.score} (${recomputed.label}, engine ${ENGINE_VERSION})${sameEngine ? '' : '; the engine version changed since'}.`;
+      return {
+        data: { address, evaluatedAt: rec.inputs.now, match, sameEngine, stored, recomputed, inputsHash: inputsHash(rec.inputs), inputs: rec.inputs, manifest },
+        brief,
+        nextActions: checkActions([{ tool: 'quarn_scan_token', reason: 'get a fresh rating with current inputs', args: { address } }]),
+        _meta: { fetchedAt: rec.inputs.now, sources: rec.inputs.sources, confidence: rec.score.confidence, inputs: manifest.summary },
       };
     },
   }),

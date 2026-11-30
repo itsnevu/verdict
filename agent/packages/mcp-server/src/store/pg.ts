@@ -53,6 +53,14 @@ export class PgStore implements Store {
     const rows = await this.db.select().from(t.scores).where(and(eq(t.scores.addr, address), gte(t.scores.ts, sinceIso))).orderBy(asc(t.scores.ts));
     return rows.map((r) => this.row(r));
   }
+  async ratingRecord(address: string, atIso?: string) {
+    const snapQ = this.db.select().from(t.snapshots).where(atIso ? and(eq(t.snapshots.addr, address), eq(t.snapshots.ts, atIso)) : eq(t.snapshots.addr, address)).orderBy(desc(t.snapshots.ts)).limit(1);
+    const [snap] = await snapQ;
+    if (!snap) return null;
+    const [sc] = await this.db.select().from(t.scores).where(and(eq(t.scores.addr, address), eq(t.scores.ts, snap.ts))).limit(1);
+    if (!sc) return null;
+    return { score: this.row(sc), inputs: snap.inputs as import('@quarn/core').TokenInputs };
+  }
   async scoreAtOrAfter(address: string, atIso: string) {
     const [r] = await this.db.select().from(t.scores).where(and(eq(t.scores.addr, address), gte(t.scores.ts, atIso))).orderBy(asc(t.scores.ts)).limit(1);
     return r ? this.row(r) : null;

@@ -157,6 +157,8 @@ export function buildApp(svc: QuarnService, o: { trustProxyHops?: number; accoun
   app.get('/v1/tokens/:addr/exit', tool('default', 'quarn_exit_plan', (r) => { const q = r.query as Q; return { address: (r.params as P).addr, amountUsd: num(q.usd), amount: num(q.amount), maxImpactPct: num(q.maxImpact) }; }));
   app.get('/v1/tokens/:addr/changed', tool('default', 'quarn_whats_changed', (r) => ({ address: (r.params as P).addr, sinceHours: num((r.query as Q).hours) })));
   app.get('/v1/tokens/:addr/history', tool('default', 'quarn_token_history', (r) => ({ address: (r.params as P).addr, hours: num((r.query as Q).hours) })));
+  // public: the exact inputs behind a stored rating, their hash, and a re-run (?at=ISO for an older one)
+  app.get('/v1/ratings/:addr', tool('default', 'quarn_verify_rating', (r) => ({ address: (r.params as P).addr, at: (r.query as Q).at }), 30));
   app.get('/v1/explain/:addr', tool('default', 'quarn_explain_score', (r) => ({ address: (r.params as P).addr, signal: (r.query as Q).signal })));
   app.get('/v1/compare', tool('default', 'quarn_compare_tokens', (r) => ({ addresses: ((r.query as Q).addresses ?? '').split(',').filter(Boolean) })));
   app.get('/v1/budget', tool('default', 'quarn_budget', () => ({})));

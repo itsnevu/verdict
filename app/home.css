@@ -53,3 +53,8 @@
 .bld-tool { display: inline-flex; align-items: center; gap: 8px; padding: 6px 8px 6px 10px; border: 1px solid var(--border-hair); border-radius: var(--r-md); background: rgba(255, 255, 255, .02); }
 .bld-tool code { font: 400 12px/1 var(--mono); color: var(--text-primary); }
 .bld-note { font-size: 12px; color: var(--text-muted); }
+/* live feed without a repeating loop: one copy of each rating, scrollable */
+.tl2.tl2-static { overflow-y: auto; }
+.tl2-list { display: grid; }
+.tl2-list .tl-d a { color: inherit; text-decoration: none; }
+.tl2-list .tl-d a:hover { text-decoration: underline; }

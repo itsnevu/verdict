@@ -60,7 +60,7 @@ describe('tools', () => {
     expect(r.isError).toBe(false);
     expect(env.data.label).toBe('HEALTHY');
     expect(env.brief).toMatch(/^RUSHR scores/);
-    expect(env._meta).toMatchObject({ engineVersion: '1.0.0', costUnits: 1, agentId: 'agent-a' });
+    expect(env._meta).toMatchObject({ engineVersion: '1.1.0', costUnits: 1, agentId: 'agent-a' });
     expect(env._meta.degraded).toBe(false); // mock answers every method completely, so basedbot is never needed
     expect(Array.isArray(env._meta.sources)).toBe(true);
     const deg = await call(svc, 'quarn_scan_token', { address: T.degraded });
@@ -88,6 +88,7 @@ describe('tools', () => {
       ['quarn_list_runners', {}],
       ['quarn_list_runners', { label: 'DEAD' }],
       ['quarn_token_history', { address: T.zolva, hours: 2 }],
+      ['quarn_verify_rating', { address: T.zolva }],
       ['quarn_token_history', { address: T.unknown }],
       ['quarn_explain_score', { address: T.nifty }],
       ['quarn_explain_score', { address: T.nifty, signal: 'liq_ratio' }],

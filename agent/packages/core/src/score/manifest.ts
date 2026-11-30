@@ -1,5 +1,6 @@
 import type { SourceMethod, SourceStatus, TokenInputs } from '../types.js';
 import { SIGNALS } from './signals.js';
+import { effectiveInputs } from './engine.js';
 
 /**
  * Why each signal has (or lacks) a value, so a reader can tell a flaky source from token behaviour:
@@ -43,7 +44,8 @@ const HAS: Partial<Record<SourceMethod, (i: TokenInputs) => boolean>> = {
 };
 export const POLICY = 'Each source call is retried with backoff. A signal whose input still failed, timed out or does not exist is dropped and its weight is spread over the signals that have data; it is never counted as 0. confidence falls with every failed source.';
 
-export function inputManifest(i: TokenInputs): InputManifest {
+export function inputManifest(raw: TokenInputs, engineVersion?: string): InputManifest {
+  const i = effectiveInputs(raw, engineVersion);
   const calls: ManifestSource[] = i.sources.map((s: SourceStatus) => ({ name: s.name, method: s.method, fetchedAt: s.fetchedAt, complete: s.complete, ...(s.error ? { error: s.error } : {}) }));
   const marketStale = !!i.marketFetchedAt && Date.parse(i.now) - Date.parse(i.marketFetchedAt) > STALE_MS;
 

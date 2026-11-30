@@ -69,3 +69,16 @@ describe('missing market fields stay null (a timeout or cut-off response is not 
     expect(evaluate(zero).label).toBe('DEAD');
   });
 });
+
+describe('engine 1.1.0: an approximate 0% top-10 share is not a perfect spread', () => {
+  it('drops top10_share instead of scoring it 100, and 1.0.0 keeps its old reading', () => {
+    const i = fx('degraded');
+    i.holders = { top10Share: 0, devShare: null, holderCount: 4, holderCount24hAgo: null, approximate: true } as TokenInputs['holders'];
+    i.sources = i.sources.map((s) => (s.method === 'getHolders' ? { ...s, complete: false, error: 'approximate' } : s));
+    const now = evaluate(i);
+    expect(now.breakdown.find((b) => b.signal === 'top10_share')!.status).toBe('unavailable');
+    expect(row(inputManifest(i), 'top10_share').handling).toBe('dropped_reweighted');
+    const old = evaluate(i, '1.0.0');
+    expect(old.breakdown.find((b) => b.signal === 'top10_share')!.status).toBe('ok');
+  });
+});

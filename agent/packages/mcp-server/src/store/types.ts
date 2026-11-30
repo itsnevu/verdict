@@ -82,6 +82,8 @@ export interface Store {
   saveFundingLinks(address: string, buys: EarlyBuy[], ts: string): Promise<void>;
   latestScores(q: { label?: Label; minScore?: number; limit: number }): Promise<ScoreRow[]>;
   history(address: string, sinceIso: string): Promise<ScoreRow[]>;
+  /** a stored rating with the exact inputs it was computed from: the latest, or the one evaluated at `atIso` */
+  ratingRecord(address: string, atIso?: string): Promise<{ score: ScoreRow; inputs: TokenInputs } | null>;
   /** first score at or after `atIso` */
   scoreAtOrAfter(address: string, atIso: string): Promise<ScoreRow | null>;
 

@@ -15,6 +15,7 @@ export default function Oracle() {
           <Badge tone="accent">{o.badge}</Badge>
           <h2 id="oracle-h" className="h2">{o.title}</h2>
           <p className="lede">{o.sub}</p>
+          <p className="meta">{o.plannedNote}</p>
           <dl className="ofacts">
             {o.facts.map((f) => <div key={f.v}><dt className="sr-only">{f.v}</dt><dd style={{ margin: 0 }}><b>{f.k}</b><span>{f.v}</span></dd></div>)}
           </dl>
@@ -24,7 +25,7 @@ export default function Oracle() {
           </div>
         </div>
         <div>
-          <span className="label">One line in your contract</span>
+          <span className="label">One line in your contract, once QuarnOracle is deployed</span>
           <div className="code"><pre>{o.solidity}</pre><CopyButton text={o.solidity} what="Solidity snippet" /></div>
           <div className="card lg" style={{ padding: 18, display: 'grid', gap: 12 }}>
             <h3 style={{ font: '500 14px/1.3 var(--sans)', color: 'var(--text-primary)' }}>Check any rating yourself</h3>
@@ -36,7 +37,7 @@ export default function Oracle() {
                 </li>
               ))}
             </ol>
-            <div role="status">{done && <p className="okline"><Check aria-hidden /> Match. This rating is the one onchain.</p>}</div>
+            <div role="status">{done && <p className="okline"><Check aria-hidden /> Match. This rating is exactly what its recorded inputs give.</p>}</div>
             <div><button type="button" className="btn btn-outline sm" onClick={() => setS((v) => (done ? 0 : v + 1))}>{done ? 'Restart' : `Step ${s + 1}: ${o.verify[s].n}`}</button></div>
           </div>
         </div>

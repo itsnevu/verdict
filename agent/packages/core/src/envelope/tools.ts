@@ -4,6 +4,7 @@ export const TOOLS = {
   quarn_agent_brief: { cost: 0.2, write: false },
   quarn_list_runners: { cost: 0.5, write: false },
   quarn_token_history: { cost: 0.5, write: false },
+  quarn_verify_rating: { cost: 0.2, write: false },
   quarn_explain_score: { cost: 0.5, write: false },
   quarn_compare_tokens: { cost: 1, write: false }, // per address
   quarn_budget: { cost: 0, write: false },

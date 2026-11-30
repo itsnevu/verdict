@@ -1,56 +1,51 @@
 'use client';
 import { useEffect, useState } from 'react';
-import Image from 'next/image';
-import { ChevronDown } from 'lucide-react';
 import Badge, { labelTone } from '../ui/Badge';
 import Icon from '../ui/Icon';
-import { activity, short } from '@/lib/site-data';
+import { short } from '@/lib/site-data';
 
-type Row = { symbol: string | null; address: string; score: number | null; label: string | null };
-type Item = { kind: string; detail: string; age: string; icon: string; tone: string; logo: string | null; label?: string | null };
+type Row = { symbol: string | null; address: string; score: number | null; label: string | null; confidence?: number; scannedAt?: string };
+
+const ago = (iso?: string) => {
+  if (!iso) return '';
+  const s = Math.max(0, (Date.now() - Date.parse(iso)) / 1000);
+  return s < 90 ? 'just now' : s < 5400 ? `${Math.round(s / 60)}m ago` : s < 129600 ? `${Math.round(s / 3600)}h ago` : `${Math.round(s / 86400)}d ago`;
+};
 
 /**
- * Auto-scrolling activity feed (one continuous upward loop, paused on hover).
- * Live ratings from the API when it answers; otherwise the labelled example session.
+ * Latest stored ratings, straight from the API: real scores, real rating times, each one linked to the exact inputs
+ * behind it (/v1/ratings/<token>). No example data: when the API does not answer, the feed says so.
  */
 export default function Activity() {
-  const [live, setLive] = useState<Item[] | null>(null);
+  const [rows, setRows] = useState<Row[] | null>(null);
+  const [down, setDown] = useState(false);
 
   useEffect(() => {
     let alive = true;
     fetch('/api/quarn/tokens')
       .then((r) => r.json() as Promise<{ data: Row[] }>)
-      .then((b) => {
-        if (!alive || !b.data?.length) return;
-        setLive(b.data.filter((t) => t.score !== null).map((t) => ({
-          kind: 'Rated', detail: `${(t.symbol ?? 'Token').toUpperCase()} · ${t.score} · ${short(t.address)}`, age: 'just now', icon: 'gauge', tone: 'accent', logo: null, label: t.label,
-        })));
-      })
-      .catch(() => {});
+      .then((b) => { if (!alive) return; const d = (b.data ?? []).filter((t) => t.score !== null).sort((x, y) => (y.scannedAt ?? '').localeCompare(x.scannedAt ?? '')); setRows(d); setDown(!d.length); })
+      .catch(() => { if (alive) setDown(true); });
     return () => { alive = false; };
   }, []);
 
-  const items: Item[] = live ?? activity.example;
-  const row = (it: Item, i: number, hidden: boolean) => (
-    <li key={`${hidden ? 'b' : 'a'}${i}`} className="tl-row" data-tone={it.tone} aria-hidden={hidden || undefined}>
-      <span className="tl-ic"><Icon name={it.icon} className="" /></span>
-      <span className="tl-k">{it.kind}</span>
-      <span className="tl-d">
-        {it.logo && <Image src={it.logo} alt="" width={16} height={16} className="tl-logo" />}
-        <span>{it.detail}</span>
-      </span>
-      <span className="tl-a">{it.label ? <Badge size="sm" tone={labelTone(it.label)}>{it.label}</Badge> : it.age}</span>
-      <ChevronDown className="tl-chev" aria-hidden />
-    </li>
-  );
-
   return (
     <div style={{ display: 'grid', gap: 14 }}>
-      <p className="meta">{live ? 'Live · latest ratings' : 'Example session · the live feed appears when the API is reachable'}</p>
-      <div className="tl2" role="region" aria-label={live ? 'Latest ratings' : 'Example activity'}>
-        <ol className="tl2-track" style={{ animationDuration: `${Math.max(24, items.length * 3.2)}s` }}>
-          {items.map((it, i) => row(it, i, false))}
-          {items.map((it, i) => row(it, i, true))}
+      <p className="meta">{rows?.length ? 'Live · latest stored ratings · open one to see the inputs behind it' : down ? 'Live feed unavailable right now' : 'Loading latest ratings…'}</p>
+      <div className="tl2 tl2-static" role="region" aria-label="Latest ratings">
+        <ol className="tl2-list">
+          {(rows ?? []).map((t) => (
+            <li key={t.address} className="tl-row" data-tone="accent">
+              <span className="tl-ic"><Icon name="gauge" className="" /></span>
+              <span className="tl-k">Rated</span>
+              <span className="tl-d">
+                <a href={`/v1/ratings/${t.address}`} target="_blank" rel="noreferrer" title={`Inputs, hash and re-run for ${t.address}`}>
+                  {t.symbol ? t.symbol.toUpperCase() : short(t.address)} · {t.score}{typeof t.confidence === 'number' ? ` · conf ${t.confidence.toFixed(2)}` : ''} · {ago(t.scannedAt)}
+                </a>
+              </span>
+              <span className="tl-a">{t.label && <Badge size="sm" tone={labelTone(t.label)}>{t.label}</Badge>}</span>
+            </li>
+          ))}
         </ol>
       </div>
     </div>
