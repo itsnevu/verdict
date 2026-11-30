@@ -8,6 +8,8 @@ export default defineConfig({
   test: {
     include: ['packages/*/test/**/*.test.ts'],
     environment: 'node',
+    // tests sign in with throwaway wallets: no sign-in allowlist unless a test sets one
+    env: { SIGNIN_WALLETS: '' },
     coverage: {
       provider: 'v8',
       all: false, // Windows reports c: and C: as two files when scanning unloaded sources; every gated file is loaded by tests

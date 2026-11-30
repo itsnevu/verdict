@@ -59,6 +59,16 @@ export async function issueNonce(store: Store, now = Date.now()) {
   return nonce;
 }
 
+/**
+ * SIGNIN_WALLETS: comma-separated wallets that may use the dashboard at all. While it is non-empty, every other wallet
+ * is refused at sign-in and its existing sessions stop working. Set it to an empty value to let everyone in again.
+ */
+const DEFAULT_SIGNIN_WALLETS = '0xed2eb19876aa2d5c1ec2fb6147fa83142f7958a2';
+export function walletAllowed(address: string, list = process.env.SIGNIN_WALLETS ?? DEFAULT_SIGNIN_WALLETS) {
+  const only = list.toLowerCase().split(',').map((x) => x.trim()).filter(Boolean);
+  return only.length === 0 || only.includes(address.toLowerCase());
+}
+
 export async function signIn(store: Store, cfg: AccountsConfig, input: { message?: unknown; signature?: unknown; invite?: unknown }, now = Date.now(), ip?: string):
   Promise<{ ok: true; token: string; address: string; expiresAt: string; created: boolean } | Fail> {
   if (typeof input.message !== 'string' || typeof input.signature !== 'string' || !/^0x[0-9a-fA-F]+$/.test(input.signature)) {
@@ -76,6 +86,7 @@ export async function signIn(store: Store, cfg: AccountsConfig, input: { message
   if (!valid) return fail(401, 'SIGNATURE_INVALID', 'the signature does not match the wallet');
 
   const address = getAddress(m.address).toLowerCase();
+  if (!walletAllowed(address)) return fail(403, 'NOT_ALLOWED', 'Quarn is closed for now. This wallet cannot sign in.');
   const nowIso = new Date(now).toISOString();
   const existing = await store.getUser(address);
   const invite = typeof input.invite === 'string' ? input.invite.trim() : '';
@@ -129,7 +140,7 @@ export async function mintSession(store: Store, cfg: AccountsConfig, address: st
 export async function sessionUser(store: Store, token: string | undefined, now = Date.now()) {
   if (!token || !token.startsWith('qs_')) return null;
   const s = await store.getSession(sessionHash(token), new Date(now).toISOString());
-  return s ? s.address : null;
+  return s && walletAllowed(s.address) ? s.address : null;
 }
 
 export const publicKey = (k: UserKey) => ({ id: k.id, label: k.label, prefix: k.prefix, scopes: k.scopes, createdAt: k.createdAt, revokedAt: k.revokedAt });
