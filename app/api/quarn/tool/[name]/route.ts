@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
 
+import { limit } from '@/lib/server/ratelimit';
+
 const API = process.env.QUARN_API_URL ?? 'http://127.0.0.1:8080';
 
 /** Read-only skills the landing may run. Anything that writes, watches or attests stays agent-only. */
@@ -15,6 +17,7 @@ const ALLOWED: Record<string, (a: string) => Record<string, unknown>> = {
 
 /** Proxy one MCP tools/call so the browser needs no CORS, key or JSON-RPC. */
 export async function GET(_req: Request, { params }: { params: Promise<{ name: string }> }) {
+  const blocked = await limit('tool'); if (blocked) return blocked;
   const { name } = await params;
   const addr = new URL(_req.url).searchParams.get('address') ?? '';
   const build = ALLOWED[name];

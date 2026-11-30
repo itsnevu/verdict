@@ -6,6 +6,8 @@ const LIMITS: Record<Bucket, number> = { read: 30, chain: 120, tool: 60, heavy: 
 const g = globalThis as any
 if (!g.__rl) g.__rl = new Map<string, number[]>()
 const store = g.__rl as Map<string, number[]>
+// drop keys idle for a minute, so a crowd of one-time visitors does not grow this map forever
+if (!g.__rlSweep) g.__rlSweep = setInterval(() => { const now = Date.now(); for (const [k, v] of store) if (!v.length || now - v[v.length - 1] > 60_000) store.delete(k) }, 60_000).unref?.()
 
 function keyOf(req: Request, sessionId: string | null) {
   if (sessionId) return `s:${sessionId}`
